@@ -214,3 +214,7 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
     GitHub Action).
   - Host the Streamlit app, for example on Streamlit Community Cloud, with the API
     key as a secret.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
