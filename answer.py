@@ -41,8 +41,12 @@ BIG_MOVE_PCT = 5.0         # a daily move at least this large (either way) count
 DEFAULT_DAYS = 7
 
 # Causal wording the answer must not use about price moves.
-BANNED_PHRASES = ["caused by", "drove", "driven by", "due to", "because of"]
-BANNED_RE = re.compile(r"\b(" + "|".join(re.escape(p) for p in BANNED_PHRASES) + r")\b", re.I)
+BANNED_PHRASES = [
+    "caused", "caused by", "drove", "driven by", "due to", "because of",
+    "triggered", "sparked", "led to", "resulted in",
+]
+BANNED_LIST_TEXT = ", ".join(f'"{p}"' for p in BANNED_PHRASES)
+BANNED_RE = re.compile(r"\b(" + "|".join(re.escape(p) for p in sorted(BANNED_PHRASES, key=len, reverse=True)) + r")\b", re.I)
 
 NO_COVERAGE = (
     "No relevant coverage found. None of the articles from {start} to {end} closely "
@@ -60,16 +64,17 @@ knowledge, and do not guess. If the articles do not cover something, say so.
 2. Cite every statement drawn from an article with its number in square brackets, \
 e.g. [1] or [2][4]. Use only numbers that appear in the article list. Price figures \
 come from the price table; mention CoinGecko when you give them.
-3. Never claim that news caused a price move. Do not use the words or phrases \
-"caused by", "drove", "driven by", "due to" or "because of". Describe timing only, \
+3. Never claim that news caused a price move. Never use these words or phrases, \
+not even inside a quoted headline: BANNED_LIST. Describe timing only, \
 with phrasing such as "coincided with", "was reported alongside", "came as", or \
 "in the same period". If an article itself blames a move on something, do not repeat \
 that as fact; write, for example, "CoinDesk reported the drop alongside news of ... [3]".
 4. If the coverage notes list big price moves on days with no articles, you must \
 say plainly that coverage is missing for those days.
-5. Be concise: a short overview paragraph, then a few bullet points, each with \
-dates. Do not write a sources list at the end; it is added for you.
-"""
+5. Keep the answer under about 200 words: one or two overview sentences, then a few \
+short bullet points, each with its date. Do not write a sources list at the end; it \
+is added for you.
+""".replace("BANNED_LIST", BANNED_LIST_TEXT)
 
 
 # ---------- prices ----------
