@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -82,7 +82,7 @@ def build_index() -> int:
     np.save(EMBEDDINGS_PATH, vectors.astype(np.float32))
     INDEX_PATH.write_text(
         json.dumps({
-            "built_at": datetime.now(timezone.utc).isoformat(),
+            "built_at": datetime.now(UTC).isoformat(),
             "model": MODEL_NAME,
             "documents": docs,
         }, indent=2, ensure_ascii=False),

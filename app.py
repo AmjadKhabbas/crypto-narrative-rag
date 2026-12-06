@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import altair as alt
 import pandas as pd
@@ -59,7 +59,8 @@ def price_chart(prices: pd.DataFrame, articles: pd.DataFrame) -> alt.Chart:
     if not articles.empty:
         # Every article in the range: a light tick along the bottom.
         layers.append(alt.Chart(articles).mark_tick(opacity=0.35, thickness=1, size=14).encode(
-            x="time:T", y=alt.value(290), tooltip=["title", "source", alt.Tooltip("time:T", format="%b %d %H:%M")],
+            x="time:T", y=alt.value(290),
+            tooltip=["title", "source", alt.Tooltip("time:T", format="%b %d %H:%M")],
         ))
         cited = articles[articles["cited"] != ""]
         if not cited.empty:
@@ -79,13 +80,16 @@ st.title("What's driving crypto?")
 st.caption("Answers from recent CoinDesk, Cointelegraph and Decrypt articles plus CoinGecko prices. "
            "News is shown alongside price moves; timing is not proof of cause.")
 
-today = datetime.now(timezone.utc).date()
+today = datetime.now(UTC).date()
 with st.form("ask"):
     question = st.text_input("Question", value="What's driving crypto this week?")
     picked = st.date_input("Date range (UTC)", value=(today - timedelta(days=7), today), max_value=today)
     submitted = st.form_submit_button("Ask")
 
-start, end = (picked[0], picked[-1]) if isinstance(picked, (tuple, list)) and picked else (today - timedelta(days=7), today)
+if isinstance(picked, (tuple, list)) and picked:
+    start, end = picked[0], picked[-1]
+else:  # the picker is mid-selection or empty
+    start, end = today - timedelta(days=7), today
 
 if submitted and question.strip():
     with st.spinner("Searching articles and asking Claude..."):
@@ -109,7 +113,8 @@ if result:
     if result["citations"]:
         st.markdown("**Sources**")
         for c in result["citations"]:
-            st.markdown(f"{c['n']}. [{c['title']}]({c['url']}) · {c['source']}, {c['date'][:10]}".replace("$", r"\$"))
+            line = f"{c['n']}. [{c['title']}]({c['url']}) · {c['source']}, {c['date'][:10]}"
+            st.markdown(line.replace("$", r"\$"))
     if result["coverage_gaps"]:
         st.info("No articles for these big price moves: " + ", ".join(
             f"{g['coin']} {g['change_pct']:+.1f}% on {g['date']}" for g in result["coverage_gaps"]))

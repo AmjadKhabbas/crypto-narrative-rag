@@ -23,7 +23,7 @@ import os
 import re
 import sys
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import anthropic
 from dotenv import load_dotenv
@@ -46,7 +46,9 @@ BANNED_PHRASES = [
     "triggered", "sparked", "led to", "resulted in",
 ]
 BANNED_LIST_TEXT = ", ".join(f'"{p}"' for p in BANNED_PHRASES)
-BANNED_RE = re.compile(r"\b(" + "|".join(re.escape(p) for p in sorted(BANNED_PHRASES, key=len, reverse=True)) + r")\b", re.I)
+# Longest phrases first, so "caused by" is reported rather than "caused".
+_ALTERNATION = "|".join(re.escape(p) for p in sorted(BANNED_PHRASES, key=len, reverse=True))
+BANNED_RE = re.compile(rf"\b({_ALTERNATION})\b", re.I)
 
 NO_COVERAGE = (
     "No relevant coverage found. None of the articles from {start} to {end} closely "
@@ -94,7 +96,7 @@ def daily_moves(prices: dict, start: datetime, end: datetime) -> list[dict]:
     moves = []
     for symbol, rows in prices["coins"].items():
         points = [(datetime.fromisoformat(r["time"]), r["price_usd"]) for r in rows if "time" in r]
-        for (t0, p0), (t1, p1) in zip(points, points[1:]):
+        for (t0, p0), (t1, p1) in zip(points, points[1:], strict=False):  # consecutive pairs
             if not start.date() <= t0.date() <= end.date():
                 continue
             moves.append({
@@ -201,7 +203,7 @@ def call_claude(prompt: str) -> tuple[str, bool]:
 
 
 def answer(question: str, date_from=None, date_to=None) -> dict:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     end = _to_datetime(date_to, end_of_day=True) or now
     start = _to_datetime(date_from, end_of_day=False) or (end - timedelta(days=DEFAULT_DAYS))
 
@@ -259,7 +261,7 @@ def main() -> None:
     try:
         r = answer(args.question, args.date_from, args.date_to)
     except RuntimeError as e:
-        raise SystemExit(f"Error: {e}")
+        raise SystemExit(f"Error: {e}") from None
     print(r["answer"])
     if r["citations"]:
         print("\nSources:")

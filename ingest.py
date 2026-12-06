@@ -14,7 +14,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from difflib import SequenceMatcher
 from html import unescape
 from pathlib import Path
@@ -52,7 +52,7 @@ def entry_published(entry) -> datetime | None:
     parsed = entry.get("published_parsed") or entry.get("updated_parsed")
     if not parsed:
         return None
-    return datetime.fromtimestamp(calendar.timegm(parsed), tz=timezone.utc)
+    return datetime.fromtimestamp(calendar.timegm(parsed), tz=UTC)
 
 
 def entry_text(entry) -> str:
@@ -174,7 +174,7 @@ def fetch_daily_prices(coin_id: str, api_key: str | None) -> list[dict]:
     # Keep the exact time: the 00:00 price of day D+1 is the close of day D.
     rows = []
     for ms, price in resp.json()["prices"]:
-        t = datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
+        t = datetime.fromtimestamp(ms / 1000, tz=UTC)
         rows.append({"time": t.isoformat(), "date": t.date().isoformat(), "price_usd": round(price, 2)})
     return rows
 
@@ -196,7 +196,7 @@ def ingest_prices() -> dict:
             print(f"  ! CoinGecko {symbol}: {e} (kept {len(prices[symbol])} saved days)")
     return {
         "source": "CoinGecko",
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "fetched_at": datetime.now(UTC).isoformat(),
         "vs_currency": "usd",
         "coins": prices,
     }
@@ -212,7 +212,7 @@ def save_json(path: Path, data) -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # titles contain curly quotes and emoji
     load_dotenv()
-    cutoff = datetime.now(timezone.utc) - timedelta(days=DAYS)
+    cutoff = datetime.now(UTC) - timedelta(days=DAYS)
 
     print("Fetching RSS feeds...")
     articles, stats = ingest_articles(cutoff)

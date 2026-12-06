@@ -21,7 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import date, datetime, time, timezone
+from datetime import UTC, date, datetime, time
 
 import numpy as np
 from rank_bm25 import BM25Okapi
@@ -63,7 +63,7 @@ def _to_datetime(value, end_of_day: bool) -> datetime | None:
         value = date.fromisoformat(value) if len(value) == 10 else datetime.fromisoformat(value)
     if not isinstance(value, datetime):  # a plain date covers that whole day
         value = datetime.combine(value, time.max if end_of_day else time.min)
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def _min_max(scores: np.ndarray) -> np.ndarray:
@@ -116,7 +116,7 @@ def retrieve(
     bm25_scores = np.asarray(bm25.get_scores(tokenize(query)))
 
     # 3. Recency boost, measured from the end of the window (or now).
-    reference = min(end, datetime.now(timezone.utc)) if end else datetime.now(timezone.utc)
+    reference = min(end, datetime.now(UTC)) if end else datetime.now(UTC)
     ages = np.array([max((reference - docs[i]["published_dt"]).total_seconds() / 86400, 0) for i in keep])
     decay = 0.5 ** (ages / RECENCY_HALF_LIFE_DAYS)
 

@@ -29,7 +29,7 @@ import json
 import statistics
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -121,7 +121,7 @@ def build_report(retrieval: list[dict], answers: list[dict] | None,
     out = [
         "# Eval results",
         "",
-        f"Run {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC over articles from "
+        f"Run {datetime.now(UTC):%Y-%m-%d %H:%M} UTC over articles from "
         f"{date_from} to {date_to}. Questions: `evals/questions.json`.",
         "",
         f"## Retrieval (top {K})",
@@ -144,12 +144,14 @@ def build_report(retrieval: list[dict], answers: list[dict] | None,
         "",
         "## Answers (default method: rrf)",
         "",
-        "| Question | Type | No-coverage check | Causal words | Citations valid | Citations | Words | Time (s) |",
+        "| Question | Type | No-coverage check | Causal words | Citations valid "
+        "| Citations | Words | Time (s) |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for a in answers:
         if a.get("error"):
-            out.append(f"| {a['question']} | {a['type']} | error: {a['error']} | | | | | {a['seconds']:.1f} |")
+            out.append(f"| {a['question']} | {a['type']} | error: {a['error']} "
+                       f"| | | | | {a['seconds']:.1f} |")
             continue
         causal = ", ".join(a["causal_words"]) or "none"
         out.append(

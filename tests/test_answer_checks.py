@@ -4,7 +4,6 @@ import pytest
 
 from answer import BANNED_PHRASES, extract_citations, find_banned_phrases
 
-
 # ---------- causal-word checker ----------
 
 @pytest.mark.parametrize("phrase", BANNED_PHRASES)

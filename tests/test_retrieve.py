@@ -3,7 +3,7 @@
 No embedding model is loaded: the index and the query embedder are replaced.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -11,7 +11,7 @@ import pytest
 import retrieve as R
 from index import tokenize
 
-UTC = timezone.utc
+UTC = UTC
 
 
 # ---------- rrf_fuse ----------
