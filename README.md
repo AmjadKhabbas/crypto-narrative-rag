@@ -71,6 +71,20 @@ python evals/run_evals.py                                # evals (calls Claude)
 python evals/run_evals.py --retrieval-only               # no API calls
 ```
 
+## Running tests
+
+The unit tests cover deduplication, RRF fusion, date filtering and the answer
+checks (causal words, citation numbers). They make no network or Claude calls and
+don't load the embedding model.
+
+```bash
+pip install -r requirements-dev.txt   # or use the full requirements.txt venv + pytest, ruff
+ruff check .
+pytest
+```
+
+CI (`.github/workflows/ci.yml`) runs both on every push and pull request.
+
 ## Design decisions
 
 **One document per article, no chunking.** The feeds only provide a title and a
