@@ -78,6 +78,23 @@ def _ranks(scores: np.ndarray) -> np.ndarray:
     return ranks
 
 
+def rrf_fuse(*score_lists: np.ndarray, k: int = RRF_K) -> np.ndarray:
+    """Reciprocal rank fusion: sum of 1 / (k + rank) over each score list (rank 1 = best).
+
+    Uses ranks only, so lists on different scales (cosine, BM25) need no normalizing.
+    """
+    return sum(1 / (k + _ranks(np.asarray(s))) for s in score_lists)
+
+
+def filter_by_date(docs: list[dict], start: datetime | None, end: datetime | None) -> list[int]:
+    """Indices of docs published within [start, end]; None means unbounded."""
+    return [
+        i for i, d in enumerate(docs)
+        if (start is None or d["published_dt"] >= start)
+        and (end is None or d["published_dt"] <= end)
+    ]
+
+
 def retrieve(
     query: str, k: int = 6, date_from=None, date_to=None, method: str = "rrf"
 ) -> list[dict]:
@@ -88,10 +105,7 @@ def retrieve(
     end = _to_datetime(date_to, end_of_day=True)
 
     # 1. Date filter first, so normalization and ranking only see eligible articles.
-    keep = [
-        i for i, d in enumerate(docs)
-        if (start is None or d["published_dt"] >= start) and (end is None or d["published_dt"] <= end)
-    ]
+    keep = filter_by_date(docs, start, end)
     if not keep:
         return []
 
@@ -108,7 +122,7 @@ def retrieve(
 
     # 4. Combine according to the method.
     if method == "rrf":
-        base = 1 / (RRF_K + _ranks(vector_scores)) + 1 / (RRF_K + _ranks(bm25_scores))
+        base = rrf_fuse(vector_scores, bm25_scores)
         best_possible = 2 / (RRF_K + 1)
     elif method == "minmax":
         base = VECTOR_WEIGHT * _min_max(vector_scores) + BM25_WEIGHT * _min_max(bm25_scores)

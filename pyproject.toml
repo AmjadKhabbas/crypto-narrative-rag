@@ -1,0 +1,11 @@
+[project]
+name = "crypto-narrative-rag"
+version = "0.1.0"
+description = "Cited answers on what's moving crypto: RSS news + CoinGecko prices, hybrid retrieval, Claude"
+requires-python = ">=3.11"
+license = "MIT"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
