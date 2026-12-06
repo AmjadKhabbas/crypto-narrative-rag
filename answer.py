@@ -1,0 +1,266 @@
+"""Answer a question from retrieved articles plus BTC/ETH prices, with citations.
+
+answer(question, date_from=None, date_to=None) -> {
+    "answer":     text with [n] citation markers,
+    "citations":  the articles the answer cites, with their [n] number and URL,
+    "articles":   every retrieved article (what Claude was shown),
+    "price_moves": daily BTC/ETH moves in the window,
+    "coverage_gaps": big-move days that have no articles,
+    "warnings":   problems found after generation (causal wording, bad citation numbers),
+    "declined":   True if Claude declined to answer (the answer text says so),
+}
+
+Usage:
+    python answer.py "what's driving crypto this week?"
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import re
+import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+
+import anthropic
+from dotenv import load_dotenv
+
+from index import DATA_DIR
+from retrieve import _to_datetime, load_index, retrieve
+
+log = logging.getLogger("answer")
+
+PRICES_PATH = DATA_DIR / "prices.json"
+MODEL = "claude-sonnet-5-5"
+TOP_K = 8
+MIN_RAW_SIM = 0.3          # below this, nothing retrieved is relevant enough to answer from
+BIG_MOVE_PCT = 5.0         # a daily move at least this large (either way) counts as big
+DEFAULT_DAYS = 7
+
+# Causal wording the answer must not use about price moves.
+BANNED_PHRASES = ["caused by", "drove", "driven by", "due to", "because of"]
+BANNED_RE = re.compile(r"\b(" + "|".join(re.escape(p) for p in BANNED_PHRASES) + r")\b", re.I)
+
+NO_COVERAGE = (
+    "No relevant coverage found. None of the articles from {start} to {end} closely "
+    "matches this question, so there is nothing to cite. Try a broader question or a "
+    "wider date range."
+)
+
+SYSTEM_PROMPT = """\
+You explain what happened in crypto markets over a given period, using ONLY the \
+numbered news articles and the price table provided. You are not a financial adviser.
+
+Rules:
+1. Use only facts stated in the articles and the price table. Do not add outside \
+knowledge, and do not guess. If the articles do not cover something, say so.
+2. Cite every statement drawn from an article with its number in square brackets, \
+e.g. [1] or [2][4]. Use only numbers that appear in the article list. Price figures \
+come from the price table; mention CoinGecko when you give them.
+3. Never claim that news caused a price move. Do not use the words or phrases \
+"caused by", "drove", "driven by", "due to" or "because of". Describe timing only, \
+with phrasing such as "coincided with", "was reported alongside", "came as", or \
+"in the same period". If an article itself blames a move on something, do not repeat \
+that as fact; write, for example, "CoinDesk reported the drop alongside news of ... [3]".
+4. If the coverage notes list big price moves on days with no articles, you must \
+say plainly that coverage is missing for those days.
+5. Be concise: a short overview paragraph, then a few bullet points, each with \
+dates. Do not write a sources list at the end; it is added for you.
+"""
+
+
+# ---------- prices ----------
+
+def load_prices() -> dict:
+    if not PRICES_PATH.exists():
+        raise SystemExit("No prices found. Run `python ingest.py` first.")
+    return json.loads(PRICES_PATH.read_text(encoding="utf-8"))
+
+
+def daily_moves(prices: dict, start: datetime, end: datetime) -> list[dict]:
+    """One row per coin per UTC day: from that day's 00:00 price to the next point.
+
+    CoinGecko's daily points are at 00:00 UTC, so the move labelled day D runs from
+    D 00:00 to D+1 00:00 (or to "now" for today, marked partial).
+    """
+    moves = []
+    for symbol, rows in prices["coins"].items():
+        points = [(datetime.fromisoformat(r["time"]), r["price_usd"]) for r in rows if "time" in r]
+        for (t0, p0), (t1, p1) in zip(points, points[1:]):
+            if not start.date() <= t0.date() <= end.date():
+                continue
+            moves.append({
+                "coin": symbol,
+                "date": t0.date().isoformat(),
+                "open_usd": p0,
+                "close_usd": p1,
+                "change_pct": round((p1 / p0 - 1) * 100, 2),
+                "partial": (t1 - t0) < timedelta(hours=23),
+            })
+    return moves
+
+
+def coverage_gaps(moves: list[dict], start: datetime, end: datetime) -> tuple[list[dict], Counter]:
+    """Big moves on days with no articles at all (across the whole index, not just
+    the retrieved ones), plus the article count per day."""
+    docs, _ = load_index()
+    per_day = Counter(
+        d["published_dt"].date().isoformat() for d in docs if start <= d["published_dt"] <= end
+    )
+    gaps = [m for m in moves if abs(m["change_pct"]) >= BIG_MOVE_PCT and per_day[m["date"]] == 0]
+    return gaps, per_day
+
+
+# ---------- prompt ----------
+
+def build_prompt(question: str, articles: list[dict], moves: list[dict], gaps: list[dict],
+                 per_day: Counter, start: datetime, end: datetime) -> str:
+    lines = [f"Period: {start.date()} to {end.date()} (UTC)", "", "ARTICLES"]
+    for i, a in enumerate(articles, 1):
+        lines.append(f"[{i}] {a['title']}")
+        lines.append(f"    {a['source']}, published {a['date'][:16].replace('T', ' ')} UTC")
+        lines.append(f"    {a['text']}")
+    lines += ["", "PRICE TABLE (CoinGecko, USD; each day runs 00:00 to 00:00 UTC)"]
+    for m in moves:
+        note = " (day in progress)" if m["partial"] else ""
+        lines.append(f"{m['coin']} {m['date']}: ${m['open_usd']:,.2f} -> ${m['close_usd']:,.2f} "
+                     f"({m['change_pct']:+.2f}%){note}")
+    lines += ["", "COVERAGE NOTES"]
+    days = sorted({m["date"] for m in moves})
+    lines.append("Articles available per day: " + ", ".join(f"{d}: {per_day[d]}" for d in days))
+    if gaps:
+        for g in gaps:
+            lines.append(f"MISSING COVERAGE: {g['coin']} moved {g['change_pct']:+.2f}% on "
+                         f"{g['date']}, and there are no articles for that day.")
+    else:
+        lines.append("Every big price move falls on a day that has articles.")
+    lines += ["", f"QUESTION: {question}"]
+    return "\n".join(lines)
+
+
+# ---------- checks ----------
+
+def find_banned_phrases(text: str) -> list[str]:
+    return sorted({m.group(0).lower() for m in BANNED_RE.finditer(text)})
+
+
+def extract_citations(text: str, articles: list[dict]) -> tuple[list[dict], list[int]]:
+    """Articles cited as [n], in first-cited order, and any out-of-range numbers."""
+    cited, bad = [], []
+    for n in dict.fromkeys(int(x) for x in re.findall(r"\[(\d+)\]", text)):
+        if 1 <= n <= len(articles):
+            a = articles[n - 1]
+            cited.append({"n": n, "title": a["title"], "source": a["source"],
+                          "url": a["url"], "date": a["date"]})
+        else:
+            bad.append(n)
+    return cited, bad
+
+
+# ---------- main entry point ----------
+
+DECLINED = "Claude declined to answer this question."
+
+
+def call_claude(prompt: str) -> tuple[str, bool]:
+    """Return (answer text, declined)."""
+    load_dotenv()
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        raise RuntimeError("ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key.")
+    client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
+    try:
+        response = client.messages.create(
+            model=MODEL,
+            max_tokens=16000,
+            system=SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": prompt}],
+        )
+    except anthropic.AuthenticationError as e:
+        raise RuntimeError("Anthropic rejected the API key. Check ANTHROPIC_API_KEY in .env.") from e
+    except anthropic.RateLimitError as e:
+        raise RuntimeError("Anthropic rate limit hit, even after retries. Try again shortly.") from e
+    except anthropic.APIStatusError as e:
+        raise RuntimeError(f"Anthropic API error {e.status_code}: {e.message}") from e
+    except anthropic.APIConnectionError as e:
+        raise RuntimeError("Could not reach the Anthropic API. Check your connection.") from e
+
+    if response.stop_reason == "refusal":
+        return DECLINED, True
+    text = "".join(b.text for b in response.content if b.type == "text").strip()
+    if response.stop_reason == "max_tokens":
+        log.warning("Answer was cut off at max_tokens.")
+    return text, False
+
+
+def answer(question: str, date_from=None, date_to=None) -> dict:
+    now = datetime.now(timezone.utc)
+    end = _to_datetime(date_to, end_of_day=True) or now
+    start = _to_datetime(date_from, end_of_day=False) or (end - timedelta(days=DEFAULT_DAYS))
+
+    articles = retrieve(question, k=TOP_K, date_from=start, date_to=end)
+    moves = daily_moves(load_prices(), start, end)
+    gaps, per_day = coverage_gaps(moves, start, end)
+    result = {"answer": "", "citations": [], "articles": articles, "price_moves": moves,
+              "coverage_gaps": gaps, "warnings": [], "model": None, "declined": False}
+
+    top_sim = max((a["raw_sim"] for a in articles), default=0.0)
+    if top_sim < MIN_RAW_SIM:
+        result["answer"] = NO_COVERAGE.format(start=start.date(), end=end.date())
+        return result
+
+    prompt = build_prompt(question, articles, moves, gaps, per_day, start, end)
+    text, declined = call_claude(prompt)
+    result["model"] = MODEL
+    if declined:
+        result["answer"], result["declined"] = text, True
+        return result
+
+    # Guarantee the coverage-gap notice even if the model left it out.
+    missing_days = [g["date"] for g in gaps if g["date"] not in text]
+    if missing_days:
+        note = "; ".join(f"{g['coin']} {g['change_pct']:+.1f}% on {g['date']}"
+                         for g in gaps if g["date"] in missing_days)
+        text += f"\n\nCoverage note: no articles are available for these big price moves: {note}."
+
+    banned = find_banned_phrases(text)
+    if banned:
+        msg = f"Answer uses causal wording: {', '.join(banned)}"
+        log.warning(msg)
+        result["warnings"].append(msg)
+
+    citations, bad = extract_citations(text, articles)
+    if bad:
+        msg = f"Answer cites sources that do not exist: {bad}"
+        log.warning(msg)
+        result["warnings"].append(msg)
+
+    result["answer"] = text
+    result["citations"] = citations
+    return result
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="Ask what's happening in crypto.")
+    parser.add_argument("question")
+    parser.add_argument("--from", dest="date_from", help="YYYY-MM-DD")
+    parser.add_argument("--to", dest="date_to", help="YYYY-MM-DD")
+    args = parser.parse_args()
+
+    try:
+        r = answer(args.question, args.date_from, args.date_to)
+    except RuntimeError as e:
+        raise SystemExit(f"Error: {e}")
+    print(r["answer"])
+    if r["citations"]:
+        print("\nSources:")
+        for c in r["citations"]:
+            print(f"  [{c['n']}] {c['title']} ({c['source']}, {c['date'][:10]}) {c['url']}")
+
+
+if __name__ == "__main__":
+    main()

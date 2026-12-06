@@ -1,0 +1,7 @@
+streamlit
+sentence-transformers
+rank-bm25
+anthropic
+feedparser
+requests
+python-dotenv
