@@ -143,7 +143,11 @@ At about 30 articles a day the database grows roughly 15–20 MB a year.
      a short "this week" is labelled, e.g. "Dec 7 (week so far: 1 day)".
    - `search_news(query, date_from, date_to, coin)`: hybrid search, optionally
      limited to articles that mention BTC or ETH. For ranges over 10 days it searches
-     the 5 biggest-move days, 3 articles each, so long ranges aren't just "top 6".
+     the 5 biggest-move days, 3 articles each, so long ranges aren't just "top 6". For
+     shorter ranges it takes the top 6, then also searches every day with a move of 5%
+     or more that has articles but wasn't in the top 6 (`evals/coverage_eval.py`:
+     big-move days covered went from 17/23 to 22/23; the one left is a day with no
+     ether articles, searched with the ETH filter).
    - `get_prices`, `biggest_moves`: CoinGecko daily data from the database.
    - `find_event(description)`: searches the whole archive and returns the likeliest
      days with evidence, for questions like "when did Trump Media get a margin call?".
@@ -323,9 +327,6 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
 
 ## Limitations
 
-- **Short ranges can miss a big-move day.** For 10 days or less, `search_news` takes
-  the top 6 articles overall. Asked about last week, it returned Dec 3–5 and missed
-  Dec 6 (+7.8%), although that day has 12 articles.
 - **Price-only questions end in "no coverage"** when the range has no articles, even
   though the agent fetched the prices.
 

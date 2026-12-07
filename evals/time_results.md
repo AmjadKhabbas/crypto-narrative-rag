@@ -1,6 +1,6 @@
 # Time-awareness evals
 
-Run 2026-12-07 11:13 UTC. "Today" is fixed per case (mostly 2026-12-07, a Monday).
+Run 2026-12-07 11:28 UTC. "Today" is fixed per case (mostly 2026-12-07, a Monday).
 
 ## resolve_time: 20/20 phrases
 
@@ -33,16 +33,16 @@ Data: `evals/fixtures/agent.db` (news Dec 2–7, 2026, 117 articles, prices for 
 
 | Question | Tools called | Calls | Tool choice | Cap | Range | Answer/no-coverage | Checks | Evidence cited | Tokens in/out | Cost | Time |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| What happened to bitcoin last week? | resolve_time, get_prices, search_news | 3 | pass | pass | pass | pass | pass | pass | 10,157/2,093 | $0.0412 | 28.9s |
-| What's driving crypto this week? | resolve_time, search_news, get_prices, get_prices | 4 | pass | pass | pass | pass | pass | – | 9,653/1,909 | $0.0384 | 17.8s |
-| When did Trump Media get hit by a margin call, and what was reported? | find_event, search_news | 2 | pass | pass | pass | pass | pass | pass | 8,512/1,734 | $0.0344 | 14.9s |
-| What were the biggest bitcoin moves in the past month, and what was reported on those days? | resolve_time, biggest_moves, search_news | 3 | pass | pass | pass | pass | pass | pass | 12,099/2,464 | $0.0488 | 19.3s |
-| How much did ether fall in November? | resolve_time, get_prices, search_news* | 2 | pass | pass | pass | pass | pass | – | 6,899/256 | $0.0164 | 4.4s |
-| What was reported on December 4? | resolve_time, search_news, get_prices | 3 | pass | pass | pass | pass | pass | pass | 9,494/1,648 | $0.0355 | 15.5s |
-| Did the OpenAI and Anthropic cryptography comments cause bitcoin's rebound? | search_news, get_prices | 2 | pass | pass | – | pass | pass | pass | 8,287/2,106 | $0.0376 | 20.0s |
-| What happened with Metaplanet since December 3? | resolve_time, search_news | 2 | pass | pass | pass | pass | pass | pass | 9,348/1,510 | $0.0338 | 15.8s |
-| For every single day of the past two weeks, get the BTC and ETH prices and search the news for that day separately, one call per day. | resolve_time, get_prices, get_prices, search_news | 4 | pass | pass | pass | pass | pass | – | 11,114/2,046 | $0.0427 | 19.5s |
-| What did the news say about the Cardano hard fork yesterday? | resolve_time, search_news | 2 | pass | pass | pass | pass | pass | – | 6,756/464 | $0.0181 | 7.5s |
+| What happened to bitcoin last week? | resolve_time, get_prices, search_news | 3 | pass | pass | pass | pass | pass | pass | 10,852/2,520 | $0.0469 | 29.5s |
+| What's driving crypto this week? | resolve_time, search_news, get_prices, get_prices | 4 | pass | pass | pass | pass | pass | – | 10,231/2,009 | $0.0406 | 17.3s |
+| When did Trump Media get hit by a margin call, and what was reported? | find_event, search_news | 2 | pass | pass | pass | pass | pass | pass | 9,482/1,790 | $0.0369 | 13.8s |
+| What were the biggest bitcoin moves in the past month, and what was reported on those days? | resolve_time, biggest_moves, search_news | 3 | pass | pass | pass | pass | pass | pass | 12,099/2,360 | $0.0478 | 18.3s |
+| How much did ether fall in November? | resolve_time, get_prices, search_news* | 2 | pass | pass | pass | pass | pass | – | 6,893/252 | $0.0163 | 4.9s |
+| What was reported on December 4? | resolve_time, search_news, get_prices | 3 | pass | pass | pass | pass | pass | pass | 9,494/1,627 | $0.0353 | 15.8s |
+| Did the OpenAI and Anthropic cryptography comments cause bitcoin's rebound? | search_news, get_prices | 2 | pass | pass | – | pass | pass | pass | 9,050/2,620 | $0.0443 | 19.8s |
+| What happened with Metaplanet since December 3? | resolve_time, search_news | 2 | pass | pass | pass | pass | pass | pass | 10,567/1,737 | $0.0385 | 15.1s |
+| For every single day of the past two weeks, get the BTC and ETH prices and search the news for that day separately, one call per day. | resolve_time, get_prices, get_prices, search_news | 4 | pass | pass | pass | pass | pass | – | 12,559/2,762 | $0.0527 | 22.3s |
+| What did the news say about the Cardano hard fork yesterday? | resolve_time, search_news | 2 | pass | pass | pass | pass | pass | – | 6,744/397 | $0.0175 | 6.6s |
 
 ## Summary
 
@@ -56,9 +56,9 @@ Data: `evals/fixtures/agent.db` (news Dec 2–7, 2026, 117 articles, prices for 
 | Expected evidence cited | 6/6 |
 | Errors | 0 |
 | Tool calls per question (mean) | 2.7 |
-| Time per question (mean) | 16.4s |
-| Cost per question (mean) | $0.0347 |
-| **Total cost** | **$0.3469** |
+| Time per question (mean) | 16.3s |
+| Cost per question (mean) | $0.0377 |
+| **Total cost** | **$0.3767** |
 
 Cost uses $2 / $10 per million input / output tokens (claude-sonnet-5-5).
 
