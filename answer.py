@@ -14,6 +14,11 @@ answer(question, date_from=None, date_to=None) -> {
     "structured": {intro, days: [{date, btc_pct, eth_pct, summary, note, citations, gap}],
                   closing}, or None for no-coverage, declined and plain-text answers,
     "biggest_down_day": date of BTC's largest daily fall in the window, or None,
+    "price_only": True when the range has prices but the archive has no articles in it:
+                  the answer reports the CoinGecko figures and says no news coverage
+                  exists (Claude not called),
+    "price_summary": {coin: {start, end, open_usd, close_usd, change_pct, low, high,
+                  biggest_move}} for price-only answers,
 }
 
 Claude returns JSON (structured outputs). If it is invalid twice, the answer falls
@@ -191,6 +196,62 @@ def coverage_gaps(moves: list[dict], start: datetime, end: datetime) -> tuple[li
     )
     gaps = [m for m in moves if abs(m["change_pct"]) >= BIG_MOVE_PCT and per_day[m["date"]] == 0]
     return gaps, per_day
+
+
+# ---------- price-only answers ----------
+
+COIN_NAMES = {"BTC": "Bitcoin", "ETH": "Ether"}
+
+
+def price_summary(moves: list[dict], question: str) -> dict:
+    """Per coin: first open to last close over the range, lowest and highest daily
+    close, biggest daily move. Only the coins the question names (both if neither)."""
+    asked = store.coins_mentioned(question) or list(COIN_NAMES)
+    out = {}
+    for coin in asked:
+        rows = sorted((m for m in moves if m["coin"] == coin), key=lambda m: m["date"])
+        if not rows:
+            continue
+        low = min(rows, key=lambda m: m["close_usd"])
+        high = max(rows, key=lambda m: m["close_usd"])
+        big = max(rows, key=lambda m: abs(m["change_pct"]))
+        out[coin] = {
+            "start": rows[0]["date"], "end": rows[-1]["date"],
+            "open_usd": rows[0]["open_usd"], "close_usd": rows[-1]["close_usd"],
+            "change_pct": round((rows[-1]["close_usd"] / rows[0]["open_usd"] - 1) * 100, 2),
+            "low": {"date": low["date"], "close_usd": low["close_usd"]},
+            "high": {"date": high["date"], "close_usd": high["close_usd"]},
+            "biggest_move": {"date": big["date"], "change_pct": big["change_pct"]},
+        }
+    return out
+
+
+def _archive_span() -> tuple[date, date] | None:
+    docs, _ = load_index()
+    days = [d["published_dt"].date() for d in docs]
+    return (min(days), max(days)) if days else None
+
+
+def price_only_text(summary: dict, start: datetime, end: datetime) -> str:
+    span = _archive_span()
+    if span is None:
+        why = "the news archive is empty"
+    elif end.date() < span[0]:
+        why = f"the news archive starts on {span[0]}"
+    elif start.date() > span[1]:
+        why = f"the latest article in the news archive is from {span[1]}"
+    else:
+        why = "the news archive has no articles in this period"
+    lines = [f"No news coverage exists for {start.date()} to {end.date()}: {why}. "
+             "So this answer has prices only, from CoinGecko, and nothing about what was reported.", ""]
+    for coin, s in summary.items():
+        lines.append(
+            f"- **{COIN_NAMES[coin]} ({coin})**: ${s['open_usd']:,.0f} at the start of {s['start']}, "
+            f"${s['close_usd']:,.0f} at the close of {s['end']} ({s['change_pct']:+.1f}%). "
+            f"Lowest daily close ${s['low']['close_usd']:,.0f} ({s['low']['date']}), highest "
+            f"${s['high']['close_usd']:,.0f} ({s['high']['date']}); biggest daily move "
+            f"{s['biggest_move']['change_pct']:+.1f}% on {s['biggest_move']['date']}.")
+    return "\n".join(lines)
 
 
 # ---------- prompt ----------
@@ -459,11 +520,22 @@ def compose(question: str, articles: list[dict], moves: list[dict], start: datet
     gaps, per_day = coverage_gaps(moves, start, end)
     result = {"answer": "", "citations": [], "articles": articles, "price_moves": moves,
               "coverage_gaps": gaps, "warnings": [], "adjustments": [], "model": None,
-              "declined": False, "structured": None, "biggest_down_day": biggest_down_day(moves)}
+              "declined": False, "structured": None, "biggest_down_day": biggest_down_day(moves),
+              "price_only": False}
 
     top_sim = max((a["raw_sim"] for a in articles), default=0.0)
     if top_sim < MIN_RAW_SIM:
-        result["answer"] = NO_COVERAGE.format(start=start.date(), end=end.date())
+        # From the price table, not `moves`: the agent passes only its focus days.
+        range_moves = daily_moves(load_prices(), start, end)
+        full_days = [m for m in range_moves if not m["partial"]] or range_moves
+        if full_days and sum(per_day.values()) == 0:
+            # Prices but not a single article in the range: report the prices instead of
+            # a bare "no coverage", and say plainly that there is no news to go on.
+            summary = price_summary(full_days, question)
+            result.update(price_only=True, price_summary=summary,
+                          answer=price_only_text(summary, start, end))
+        else:
+            result["answer"] = NO_COVERAGE.format(start=start.date(), end=end.date())
         return result
 
     prompt = build_prompt(question, articles, moves, gaps, per_day, start, end)

@@ -681,7 +681,8 @@ if tab_ask.open:
             # "No relevant coverage" (Claude not called) or a refusal: a quiet card.
             left, right = st.columns([1.75, 1], gap="large")
             with left, st.container(key="notice_card"):
-                st.html('<p class="cnr-label">No answer</p>')
+                st.html('<p class="cnr-label">Prices only · no news coverage</p>' if result.get("price_only")
+                        else '<p class="cnr-label">No answer</p>')
                 st.markdown(result["answer"].replace("$", r"\$"))
             if result.get("agent"):
                 with right, st.container(key="checks_card"):

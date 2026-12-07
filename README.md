@@ -281,9 +281,12 @@ What the numbers say:
 - **The cap was never hit live.** Even the question built to tempt one call per day
   used 4. The cap is covered by unit tests with a scripted Claude instead.
 - **The agent is slower:** 16.4 s per question against 9.9 s for the direct path.
-- **Price-only questions get "no coverage".** "How much did ether fall in November?"
-  called `get_prices` correctly, but there are no articles before Dec 2, so the
-  answer stage stops at the no-coverage cutoff.
+- **Price-only questions got "no coverage"** in this first run: "How much did ether
+  fall in November?" called `get_prices` correctly, but there are no articles before
+  Dec 2. Now fixed: when a range has prices but not one article, the answer reports
+  the CoinGecko figures (start, close, %, lowest and highest close, biggest daily move)
+  and opens with "No news coverage exists for …", without calling Claude. A range that
+  has articles, none of them relevant, still gets the plain "no coverage" reply.
 
 Full output: `evals/time_results.md`, `evals/agent_answers.json`.
 
@@ -327,8 +330,6 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
 
 ## Limitations
 
-- **Price-only questions end in "no coverage"** when the range has no articles, even
-  though the agent fetched the prices.
 
 - **The published database is public.** The release asset of a public repo can be
   downloaded by anyone, so it republishes the feeds' summaries alongside links.
