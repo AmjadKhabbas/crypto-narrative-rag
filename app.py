@@ -8,15 +8,26 @@ from __future__ import annotations
 
 import html
 import re
+import textwrap
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from answer import answer, coverage_gaps, daily_moves, load_prices
+from answer import (
+    FALLBACK_WARNING,
+    MIN_RAW_SIM,
+    answer,
+    biggest_down_day,
+    coverage_gaps,
+    daily_moves,
+    load_prices,
+)
 from retrieve import load_index
 
 st.set_page_config(page_title="Crypto Narrative RAG", page_icon="◆", layout="wide")
@@ -25,6 +36,11 @@ CSS_PATH = Path(__file__).with_name("styles.css")
 COIN_COLORS = {"BTC": "#F47230", "ETH": "#2F86E8"}   # same in every chart and card
 CITED_COLOR = "#8A8A8A"                              # neutral, so it never reads as a coin
 TICK_COLOR = "rgba(128,128,128,0.55)"
+DOWN = "#D93636"                                    # falls, the biggest-day bubble
+DOWN_SHADE = "rgba(217,54,54,0.10)"                 # band behind the biggest BTC fall
+BUBBLE_DARK = "#20242C"                             # other day bubbles
+BUBBLE_EDGE = "rgba(255,255,255,0.28)"
+BUBBLE_LINE = "rgba(128,128,128,0.7)"
 DEFAULT_DAYS = 7
 STALE_AFTER = timedelta(days=2)
 EXAMPLES = [
@@ -282,12 +298,213 @@ def source_rows(items: list[dict], scored: bool) -> str:
     return head + "".join(rows)
 
 
+# ---------- Ask tab pieces ----------
+
+def range_moves(start: date, end: date) -> list[dict]:
+    lo, hi = bounds(start, end)
+    return daily_moves(load_prices(), lo, hi)
+
+
+def hero(prices: pd.DataFrame, start: date, end: date, n_articles: int, is_default: bool) -> None:
+    scope = "This week" if is_default else "Selected range"
+    eyebrow = f"{scope} · {day_label(start)} – {day_label(end)} · {n_articles} articles"
+    parts = []
+    for coin, name in (("BTC", "Bitcoin"), ("ETH", "Ether")):
+        part = prices[prices["coin"] == coin] if not prices.empty else prices
+        if part.empty:
+            continue
+        change = (part.iloc[-1]["price_usd"] / part.iloc[0]["price_usd"] - 1) * 100
+        parts.append(f"{name} {pct_html(change)}.")
+    headline = " ".join(parts) or "No price data for this range."
+    st.html(f'<div class="cnr-hero"><p class="cnr-eyebrow">{esc(eyebrow)}</p>'
+            f'<p class="cnr-headline">{headline}</p>'
+            '<p class="cnr-lede">What the news reported each day. Timing is shown, not proven cause.</p>'
+            "</div>")
+
+
+def wrap_note(text: str, width: int = 22) -> str:
+    return "<br>".join(html.escape(line) for line in textwrap.wrap(text, width)) or "&nbsp;"
+
+
+def cite_label(nums: list[int]) -> str:
+    return "".join(f"[{n}]" for n in nums)
+
+
+def ask_figure(prices: pd.DataFrame, days: list[dict], selected: str | None,
+               shade_day: str | None) -> go.Figure:
+    """% change since the start of the range, the biggest BTC down day shaded, and a
+    bubble per answered day (note + citations) with a dashed line down to BTC."""
+    fig = go.Figure()
+    for coin, part in prices.groupby("coin", sort=True):
+        color = COIN_COLORS.get(coin, "#888888")
+        fig.add_trace(go.Scatter(
+            x=part["time"], y=part["change_pct"], name=coin, mode="lines",
+            line={"color": color, "width": 2.4}, customdata=part["price_usd"],
+            hovertemplate=f"{coin}  %{{customdata:$,.2f}}  (%{{y:+.2f}}%)<extra></extra>",
+        ))
+        last = part.iloc[-1]
+        fig.add_annotation(x=last["time"], y=last["change_pct"], text=f"<b>{coin}</b>",
+                           showarrow=False, xanchor="left", xshift=8, font={"size": 12, "color": color})
+
+    lo, hi = prices["change_pct"].min(), prices["change_pct"].max()
+    pad = max(1.0, (hi - lo) * 0.12)
+    y_range = [lo - pad, hi + pad]
+
+    if shade_day:
+        x0 = pd.Timestamp(shade_day, tz="UTC")
+        fig.add_vrect(x0=x0, x1=x0 + pd.Timedelta(days=1), fillcolor=DOWN_SHADE, line_width=0, layer="below")
+        fig.add_annotation(x=x0 + pd.Timedelta(hours=12), y=0, yref="paper", yanchor="bottom", yshift=4,
+                           text="Biggest BTC fall", showarrow=False, font={"size": 10, "color": DOWN})
+
+    btc = prices[prices["coin"] == "BTC"]
+    if days and not btc.empty:
+        bx = np.array([t.timestamp() for t in btc["time"]])  # seconds: unit-safe across pandas versions
+        by = btc["change_pct"].to_numpy()
+        stagger = len(days) > 2  # alternate bubbles between two rows so neighbours never overlap
+        xs, ys, dates, sizes, fills, rims = [], [], [], [], [], []
+        for i, d in enumerate(days):
+            x = pd.Timestamp(d["date"], tz="UTC") + pd.Timedelta(hours=12)
+            y = float(np.interp(x.timestamp(), bx, by))
+            big = d["date"] == shade_day
+            is_sel = d["date"] == selected
+            fig.add_shape(type="line", x0=x, x1=x, y0=y, y1=y_range[1], xref="x", yref="y",
+                          line={"dash": "dash", "width": 1.2, "color": DOWN if big else BUBBLE_LINE})
+            head = f"<b>{day_label(date.fromisoformat(d['date']))}</b>"
+            if d["citations"]:
+                head += f"  {cite_label(d['citations'])}"
+            fig.add_annotation(
+                x=x, y=1, xref="x", yref="paper", yanchor="bottom",
+                yshift=8 + (58 if stagger and i % 2 else 0),
+                text=f"{head}<br>{wrap_note(d['note'])}", showarrow=False, align="left",
+                bgcolor=DOWN if big else BUBBLE_DARK, bordercolor=DOWN if big else BUBBLE_EDGE,
+                borderwidth=2 if is_sel else 1, borderpad=6, font={"size": 11, "color": "#ffffff"},
+            )
+            xs.append(x)
+            ys.append(y)
+            dates.append(d["date"])
+            sizes.append(15 if is_sel else 11)
+            fills.append((DOWN if big else COIN_COLORS["BTC"]) if is_sel else "#ffffff")
+            rims.append(DOWN if big else COIN_COLORS["BTC"])
+        fig.add_trace(go.Scatter(
+            x=xs, y=ys, mode="markers", name="Days", customdata=dates, showlegend=False,
+            marker={"size": sizes, "color": fills, "line": {"width": 2, "color": rims}},
+            hovertemplate="%{customdata}: click to show this day<extra></extra>",
+        ))
+        top = 150 if stagger else 92
+    else:
+        top = 34
+
+    start = prices["time"].min().normalize()
+    end = prices["time"].max()
+    fig.update_xaxes(type="date", range=[start - pd.Timedelta(hours=3), end + pd.Timedelta(hours=14)],
+                     dtick=86_400_000, tickformat="%b %-d", hoverformat="%b %-d, %H:%M UTC",
+                     showgrid=False, fixedrange=True)
+    fig.update_yaxes(range=y_range, ticksuffix="%", zeroline=True, zerolinewidth=1, fixedrange=True,
+                     zerolinecolor="rgba(128,128,128,0.45)", gridcolor="rgba(128,128,128,0.15)")
+    fig.update_layout(
+        height=340 + top, margin={"l": 8, "r": 46, "t": top, "b": 8},
+        hovermode="closest", hoverlabel={"font_size": 12}, dragmode=False, showlegend=False,
+        font={"family": "Inter, sans-serif"},
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+    )
+    return fig
+
+
+def summary_html(text: str, urls: dict[int, str]) -> str:
+    out = esc(text)
+    return re.sub(r"\[(\d+)\]", lambda m: (f'<a class="cnr-ref" href="{esc(urls[int(m.group(1))])}" '
+                                           f'target="_blank" rel="noopener">[{m.group(1)}]</a>')
+                  if int(m.group(1)) in urls else m.group(0), out)
+
+
+def badge(coin: str, value: float | None) -> str:
+    if value is None:
+        return ""
+    arrow, cls = ("▲", "up") if value >= 0 else ("▼", "down")
+    return f'<span class="cnr-badge {cls}">{coin} {arrow} {abs(value):.1f}%</span>'
+
+
+def timeline(structured: dict, citations: list[dict], selected: str | None, shade_day: str | None) -> str:
+    by_n = {c["n"]: c for c in citations}
+    urls = {n: c["url"] for n, c in by_n.items()}
+    cards = []
+    for d in structured["days"]:
+        day = date.fromisoformat(d["date"])
+        classes = ["cnr-day"] + (["selected"] if d["date"] == selected else [])
+        classes += ["gap"] if d["gap"] else []
+        tags = ""
+        if d["date"] == selected:
+            tags += '<span class="cnr-sel">Selected on chart</span>'
+        if d["date"] == shade_day:
+            tags += '<span class="cnr-bigtag">Biggest BTC fall</span>'
+        cites = [by_n[n] for n in d["citations"] if n in by_n]
+        cards.append(
+            f'<div class="{" ".join(classes)}"><div class="cnr-day-head">'
+            f'<span class="cnr-day-date">{day:%a}, {day_label(day)}</span>'
+            f'{badge("BTC", d["btc_pct"])}{badge("ETH", d["eth_pct"])}{tags}</div>'
+            f'<p class="cnr-day-text">{summary_html(d["summary"], urls)}</p>'
+            f'{chips(cites) if cites else ""}</div>')
+    return '<div class="cnr-timeline">' + "".join(cards) + "</div>"
+
+
+def check_rows(result: dict) -> str:
+    warnings = result["warnings"]
+    rows = []
+
+    def row(state: str, title: str, text: str) -> None:
+        mark = {"ok": "✓", "warn": "!", "info": "i"}[state]
+        rows.append(f'<li class="{state}"><span class="mark">{mark}</span><div><b>{esc(title)}</b>'
+                    f"<span>{text}</span></div></li>")
+
+    if result.get("structured") is None and FALLBACK_WARNING in warnings:
+        row("warn", "Format", "Claude's structured reply was invalid twice, "
+                              "so this is the plain-text answer.")
+    bad = [w for w in warnings if "do not exist" in w]
+    n = len(result["citations"])
+    if bad:
+        row("warn", "Citations", f"{n} valid sources. {esc(' '.join(bad))}; those numbers were removed.")
+    else:
+        row("ok", "Citations", f"{n} source{'s' if n != 1 else ''} cited, each one a retrieved article.")
+    causal = [w.split(": ", 1)[1] for w in warnings if "causal wording" in w]
+    if causal:
+        row("warn", "Causal wording", f"Flagged: {esc(', '.join(causal))}.")
+    else:
+        row("ok", "Causal wording", "None of the banned causal phrases appear.")
+    gaps = result["coverage_gaps"]
+    if gaps:
+        days = sorted({g["date"] for g in gaps})
+        listed = ", ".join(day_label(date.fromisoformat(d)) for d in days)
+        row("info", "Coverage", f"Big price moves with no articles: {esc(listed)}. "
+                                "Shown as gaps, not explained.")
+    else:
+        row("ok", "Coverage", "Every big price move has articles.")
+    top = max((a["raw_sim"] for a in result["articles"]), default=0.0)
+    row("ok", "Relevance", f"Best match {top:.2f} (answers need at least {MIN_RAW_SIM:.2f}).")
+    if result.get("adjustments"):
+        items = "".join(f"<li>{esc(a)}</li>" for a in result["adjustments"])
+        row("info", "Automatic fixes", f"{len(result['adjustments'])} made to Claude's reply:"
+                                       f'<ul class="cnr-fixes">{items}</ul>')
+    elif result.get("structured") is not None:
+        row("ok", "Prices", "Daily % figures checked against CoinGecko.")
+    return ('<p class="cnr-checks-title">How this answer was checked</p>'
+            '<ul class="cnr-checks">' + "".join(rows) + "</ul>")
+
+
+def day_button_label(day: str, days_by_date: dict[str, dict]) -> str:
+    pct = days_by_date[day]["btc_pct"]
+    move = "" if pct is None else f"  {'▲' if pct >= 0 else '▼'}{abs(pct):.1f}%"
+    return f"{day_label(date.fromisoformat(day))}{move}"
+
+
+# ---------- callbacks ----------
+
 def ask(question: str, start: date, end: date) -> None:
     with st.spinner("Searching articles and asking Claude…"):
         try:
             st.session_state["result"] = answer(question, start.isoformat(), end.isoformat())
             st.session_state["asked"] = question
             st.session_state["range"] = (start, end)
+            st.session_state["answer_id"] = st.session_state.get("answer_id", 0) + 1
         except Exception as e:  # show any failure (missing key, network) in the page
             st.session_state.pop("result", None)
             st.error(str(e))
@@ -298,124 +515,171 @@ def use_example(q: str) -> None:
     st.session_state["run_example"] = True
 
 
+def pick_from_chart(chart_key: str, pick_key: str) -> None:
+    points = st.session_state[chart_key].selection.get("points", [])
+    for p in points:
+        if isinstance(p.get("customdata"), str):  # only the day markers carry a date
+            st.session_state[pick_key] = p["customdata"]
+            return
+
+
+def open_sources() -> None:
+    st.session_state["main_tab"] = "Sources"
+
+
 # ---------- page ----------
 
 st.html(f"<style>{CSS_PATH.read_text(encoding='utf-8')}</style>")
 
 docs, _ = load_index()
 today = datetime.now(UTC).date()
+default_range = (today - timedelta(days=DEFAULT_DAYS), today)
 
 top_left, top_right = st.columns([3, 1.25], vertical_alignment="bottom")
 with top_left:
     header(docs)
 with top_right:
-    picked = st.date_input("Date range (UTC)", value=(today - timedelta(days=DEFAULT_DAYS), today),
-                           max_value=today, format="YYYY-MM-DD")
+    picked = st.date_input("Date range (UTC)", value=default_range, max_value=today, format="YYYY-MM-DD")
 if isinstance(picked, (tuple, list)) and len(picked) == 2:
     start, end = picked
 else:  # mid-selection: keep the default window
-    start, end = today - timedelta(days=DEFAULT_DAYS), today
+    start, end = default_range
 
 st.session_state.setdefault("question", EXAMPLES[0])
-tab_ask, tab_market, tab_sources = st.tabs(["Ask", "Market", "Sources"])
+tab_ask, tab_market, tab_sources = st.tabs(["Ask", "Market", "Sources"], key="main_tab", on_change="rerun")
 
 # ---- Ask ----
-with tab_ask:
-    with st.container(key="ask_card"), st.form("ask", border=False):
-        q_col, b_col = st.columns([5, 1], vertical_alignment="bottom")
-        question = q_col.text_input("Question", key="question",
-                                    placeholder="Ask about the news behind this week's prices")
-        submitted = b_col.form_submit_button("Ask →", type="primary", width="stretch")
+if tab_ask.open:
+    with tab_ask:
+        in_range = article_frame(start, end, [])
+        hero(price_frame(start, end), start, end, len(in_range), (start, end) == default_range)
 
-    if st.session_state.pop("run_example", False) or (submitted and question.strip()):
-        ask(st.session_state["question"], start, end)
+        with st.container(key="ask_card"), st.form("ask", border=False):
+            q_col, b_col = st.columns([5, 1], vertical_alignment="bottom")
+            question = q_col.text_input("Question", key="question", label_visibility="collapsed",
+                                        placeholder="Ask about the news behind this week's prices")
+            submitted = b_col.form_submit_button("Ask →", type="primary", width="stretch")
 
-    result = st.session_state.get("result")
-    if not result:
-        st.html('<p class="cnr-empty">Try one of these:</p>')
-        cols = st.columns(len(EXAMPLES))
-        for col, q in zip(cols, EXAMPLES, strict=True):
-            col.button(q, on_click=use_example, args=(q,), width="stretch")
-    else:
-        a_start, a_end = st.session_state["range"]
-        if (a_start, a_end) != (start, end):
-            notice("muted", "↺", f"This answer covers {day_label(a_start)} – {day_label(a_end)}. "
-                                 "Ask again to use the new date range.")
-        for w in result["warnings"]:
-            notice("warn", "!", esc(w))
-        if result["coverage_gaps"]:
-            gaps = ", ".join(
-                f"{g['coin']} {g['change_pct']:+.1f}% on {day_label(date.fromisoformat(g['date']))}"
-                for g in result["coverage_gaps"]
-            )
-            notice("info", "i", f"No articles for these big price moves: {esc(gaps)}")
+        if st.session_state.pop("run_example", False) or (submitted and question.strip()):
+            ask(st.session_state["question"], start, end)
 
-        if result["model"] is None or result.get("declined"):
+        result = st.session_state.get("result")
+        if not result:
+            st.html('<p class="cnr-empty">Try one of these:</p>')
+            cols = st.columns(len(EXAMPLES))
+            for col, q in zip(cols, EXAMPLES, strict=True):
+                col.button(q, on_click=use_example, args=(q,), width="stretch")
+            c_start, c_end = start, end
+        else:
+            c_start, c_end = st.session_state["range"]
+            if (c_start, c_end) != (start, end):
+                notice("muted", "↺", f"This answer covers {day_label(c_start)} – {day_label(c_end)}. "
+                                     "Ask again to use the new date range.")
+            if FALLBACK_WARNING in result["warnings"]:
+                notice("warn", "!", "Showing a plain-text answer: the structured reply was invalid twice.")
+
+        structured = result.get("structured") if result else None
+        days = structured["days"] if structured else []
+        shade_day = result["biggest_down_day"] if result else biggest_down_day(range_moves(c_start, c_end))
+        rid = st.session_state.get("answer_id", 0)
+        pick_key = f"day_pick_{rid}"
+        if days:
+            dates = [d["date"] for d in days]
+            default_day = shade_day if shade_day in dates else dates[0]
+            if st.session_state.get(pick_key) not in dates:
+                st.session_state[pick_key] = default_day
+        selected = st.session_state.get(pick_key) if days else None
+
+        prices = price_frame(c_start, c_end)
+        if prices.empty:
+            notice("muted", "i", "No price data for this range. Run <code>python ingest.py</code>.")
+        else:
+            with st.container(key="chart_card"):
+                st.html('<p class="cnr-label">% change since the start of the range'
+                        + (" · click a day to read it" if days else "") + "</p>")
+                chart_key = f"ask_chart_{rid}"
+                st.plotly_chart(ask_figure(prices, days, selected, shade_day), config=PLOT_CONFIG,
+                                width="stretch", theme="streamlit", key=chart_key,
+                                on_select=partial(pick_from_chart, chart_key, pick_key) if days else "ignore",
+                                selection_mode="points")
+                if days:
+                    by_date = {d["date"]: d for d in days}
+                    st.segmented_control("Day", [d["date"] for d in days], key=pick_key, required=True,
+                                         format_func=lambda d: day_button_label(d, by_date),
+                                         label_visibility="collapsed")
+
+        if result and (result["model"] is None or result.get("declined")):
             # "No relevant coverage" (Claude not called) or a refusal: a quiet card.
             with st.container(key="notice_card"):
                 st.html('<p class="cnr-label">No answer</p>')
                 st.markdown(result["answer"].replace("$", r"\$"))
-        else:
-            with st.container(key="answer_card"):
-                st.html(f'<p class="cnr-label">Answer · {esc(st.session_state["asked"])}</p>')
-                st.markdown(to_markdown(result["answer"], result["citations"]))
-                if result["citations"]:
-                    st.html('<p class="cnr-label" style="margin-top:.6rem">Sources</p>'
-                            + chips(result["citations"]))
-
-        prices = price_frame(a_start, a_end)
-        if not prices.empty:
-            with st.container(key="chart_card"):
-                st.html('<p class="cnr-label">BTC and ETH over the answer\'s range · '
-                        '% change from the first day · dotted lines mark cited articles</p>')
-                arts = article_frame(a_start, a_end, result["citations"])
-                st.plotly_chart(price_figure(prices, arts, compact=True), config=PLOT_CONFIG,
-                                width="stretch", theme="streamlit")
+        elif result:
+            left, right = st.columns([1.75, 1], gap="large")
+            with left:
+                if structured:
+                    urls = {c["n"]: c["url"] for c in result["citations"]}
+                    st.html(f'<p class="cnr-label">Answer · {esc(st.session_state["asked"])}</p>'
+                            f'<p class="cnr-intro">{summary_html(structured["intro"], urls)}</p>'
+                            + timeline(structured, result["citations"], selected, shade_day)
+                            + f'<p class="cnr-closing">{summary_html(structured["closing"], urls)}</p>')
+                else:
+                    with st.container(key="answer_card"):
+                        st.html(f'<p class="cnr-label">Answer · {esc(st.session_state["asked"])}</p>')
+                        st.markdown(to_markdown(result["answer"], result["citations"]))
+                        if result["citations"]:
+                            st.html('<p class="cnr-label" style="margin-top:.6rem">Sources</p>'
+                                    + chips(result["citations"]))
+            with right, st.container(key="checks_card"):
+                st.html(check_rows(result))
+                st.button("See every retrieved article →", key="to_sources", type="tertiary",
+                          on_click=open_sources)
 
 # ---- Market ----
-with tab_market:
-    prices = price_frame(start, end)
-    if prices.empty:
-        notice("muted", "i", "No price data for this range. Run <code>python ingest.py</code>.")
-    else:
-        result = st.session_state.get("result")
-        price_cards(prices)
-        with st.container(key="market_chart_card"):
-            st.html('<p class="cnr-label">% change since the start of the range</p>')
-            arts = article_frame(start, end, result["citations"] if result else [])
-            st.plotly_chart(price_figure(prices, arts, compact=False), config=PLOT_CONFIG,
-                            width="stretch", theme="streamlit")
-            st.caption("Strip below the chart: one tick per article, by outlet. Diamonds and dotted "
-                       "lines mark articles cited in the current answer. Hover for headlines. "
-                       "Prices: CoinGecko, daily at 00:00 UTC plus the latest reading.")
-        with st.container(key="moves_card"):
-            st.html('<p class="cnr-label">Daily moves · 00:00 to 00:00 UTC</p>')
-            moves_table(start, end)
+if tab_market.open:
+    with tab_market:
+        prices = price_frame(start, end)
+        if prices.empty:
+            notice("muted", "i", "No price data for this range. Run <code>python ingest.py</code>.")
+        else:
+            result = st.session_state.get("result")
+            price_cards(prices)
+            with st.container(key="market_chart_card"):
+                st.html('<p class="cnr-label">% change since the start of the range</p>')
+                arts = article_frame(start, end, result["citations"] if result else [])
+                st.plotly_chart(price_figure(prices, arts, compact=False), config=PLOT_CONFIG,
+                                width="stretch", theme="streamlit")
+                st.caption("Strip below the chart: one tick per article, by outlet. Diamonds and dotted "
+                           "lines mark articles cited in the current answer. Hover for headlines. "
+                           "Prices: CoinGecko, daily at 00:00 UTC plus the latest reading.")
+            with st.container(key="moves_card"):
+                st.html('<p class="cnr-label">Daily moves · 00:00 to 00:00 UTC</p>')
+                moves_table(start, end)
 
 # ---- Sources ----
-with tab_sources:
-    result = st.session_state.get("result")
-    in_range = article_frame(start, end, result["citations"] if result else [])
-    views = ["All in range"]
-    if result and result["articles"]:
-        views.insert(0, "Retrieved for this answer")
-    view = st.segmented_control("Show", views, default=views[0], label_visibility="collapsed") or views[0]
+if tab_sources.open:
+    with tab_sources:
+        result = st.session_state.get("result")
+        in_range = article_frame(start, end, result["citations"] if result else [])
+        views = ["All in range"]
+        if result and result["articles"]:
+            views.insert(0, "Retrieved for this answer")
+        view = st.segmented_control("Show", views, default=views[0], label_visibility="collapsed") or views[0]
 
-    with st.container(key="sources_card"):
-        if view == "Retrieved for this answer":
-            cited = {c["url"]: c["n"] for c in result["citations"]}
-            items = [{**a, "n": cited.get(a["url"])} for a in result["articles"]]
-            st.html(f'<p class="cnr-label">{len(items)} articles retrieved for '
-                    f'“{esc(st.session_state["asked"])}” · ranked by rank fusion (BM25 + embeddings)</p>'
-                    + source_rows(items, scored=True))
-        elif in_range.empty:
-            notice("muted", "i", "No articles in this date range.")
-        else:
-            items = [{"title": r.title, "source": r.source, "url": r.url,
-                      "date": r.time.isoformat(), "n": None if pd.isna(r.n) else int(r.n)}
-                     for r in in_range.itertuples()]
-            st.html(f'<p class="cnr-label">{len(items)} articles from {day_label(start)} to '
-                    f'{day_label(end)} · newest first</p>' + source_rows(items, scored=False))
+        with st.container(key="sources_card"):
+            if view == "Retrieved for this answer":
+                cited = {c["url"]: c["n"] for c in result["citations"]}
+                items = [{**a, "n": cited.get(a["url"])} for a in result["articles"]]
+                st.html(f'<p class="cnr-label">{len(items)} articles retrieved for '
+                        f'“{esc(st.session_state["asked"])}” · ranked by rank fusion (BM25 + embeddings)</p>'
+                        + source_rows(items, scored=True))
+            elif in_range.empty:
+                notice("muted", "i", "No articles in this date range.")
+            else:
+                items = [{"title": r.title, "source": r.source, "url": r.url,
+                          "date": r.time.isoformat(), "n": None if pd.isna(r.n) else int(r.n)}
+                         for r in in_range.itertuples()]
+                st.html(f'<p class="cnr-label">{len(items)} articles from {day_label(start)} to '
+                        f'{day_label(end)} · newest first</p>' + source_rows(items, scored=False))
 
 st.html('<p class="cnr-foot">News: CoinDesk, Cointelegraph, Decrypt (RSS) · Prices: CoinGecko · '
         "Answers: Claude. Articles are shown alongside price moves; timing is not proof of cause.</p>")

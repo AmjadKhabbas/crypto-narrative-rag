@@ -35,7 +35,7 @@ flowchart LR
     GATE -- yes --> ANS["answer.py<br/>articles + price table + coverage gaps<br/>→ Claude, JSON: intro · days · closing"]
     P --> ANS
     ANS --> CHK["Checks: JSON schema (retry, then plain text),<br/>CoinGecko %, causal words, citation numbers,<br/>coverage-gap days"]
-    CHK --> UI["app.py (Streamlit)<br/>answer · sources · price chart · retrieved articles"]
+    CHK --> UI["app.py (Streamlit)<br/>hero · annotated chart · day timeline<br/>· checks panel · market · sources"]
     NC --> UI
 ```
 
@@ -232,6 +232,11 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
 - **The eval set is tied to one data snapshot.** The expected URLs are from
   Dec 2–5, 2026, frozen in `evals/fixtures/`. New questions are needed to evaluate
   newer data (`--live`).
+- **Chart notes are hidden on narrow screens.** Below 640 px wide the day bubbles
+  would overlap, so CSS hides them and leaves an empty band above the chart. The day
+  markers, the day buttons and the timeline cards (which carry the same notes) still
+  work. Removing the band would need the page width in Python, which Streamlit
+  doesn't provide without an extra component.
 - **Structured answers are slower.** JSON output adds about 3 s per answer (9.9 s vs
   6.7 s on average in the evals).
 - **The eval is small.** There are 10 questions and a single run, and Claude's

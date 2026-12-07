@@ -13,6 +13,7 @@
   --tint: color-mix(in srgb, currentColor 3.5%, transparent);
   --muted: color-mix(in srgb, currentColor 62%, transparent);
   --mono: "JetBrains Mono", ui-monospace, monospace;
+  --display: "Space Grotesk", "Inter", sans-serif;
 }
 
 /* ---------- page ---------- */
@@ -23,7 +24,9 @@
   padding-bottom: 4rem;
 }
 [data-testid="stHeader"] { background: transparent; }
-h1, h2, h3 { letter-spacing: -0.015em; }
+h1, h2, h3, .cnr-title, .cnr-headline, .cnr-day-date, .cnr-checks-title {
+  font-family: var(--display); letter-spacing: -0.015em;
+}
 
 /* ---------- header ---------- */
 
@@ -117,6 +120,95 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 .up { color: var(--up); font-weight: 600; }
 .down { color: var(--down); font-weight: 600; }
 
+/* ---------- Ask tab: hero ---------- */
+
+.cnr-hero { margin: .5rem 0 1.15rem; }
+.cnr-eyebrow {
+  font-size: .74rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--muted); margin: 0 0 .4rem;
+}
+.cnr-headline {
+  font-size: clamp(1.85rem, 4.4vw, 3.1rem); font-weight: 700; line-height: 1.08;
+  letter-spacing: -0.03em; margin: 0 0 .5rem;
+}
+.cnr-headline .up, .cnr-headline .down { font-weight: 700; white-space: nowrap; }
+.cnr-lede { color: var(--muted); font-size: 1rem; margin: 0; }
+
+/* ---------- Ask tab: answer text and day timeline ---------- */
+
+.cnr-intro { font-size: 1.02rem; line-height: 1.6; margin: .1rem 0 .9rem; }
+.cnr-closing { color: var(--muted); font-size: .92rem; line-height: 1.6; margin: .2rem 0 0; }
+.cnr-ref {
+  font-size: .78em; font-weight: 600; text-decoration: none; vertical-align: .12em;
+  color: color-mix(in srgb, var(--accent) 72%, currentColor) !important; padding: 0 .1em; border-radius: 4px;
+}
+.cnr-ref:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+.cnr-timeline { position: relative; padding-left: 1.5rem; margin: 0 0 .4rem; }
+.cnr-timeline::before {
+  content: ""; position: absolute; left: .45rem; top: .6rem; bottom: .6rem; width: 2px; background: var(--line);
+}
+.cnr-day {
+  position: relative; background: var(--tint); border: 1px solid var(--line); border-radius: 12px;
+  padding: .8rem 1rem .85rem; margin-bottom: .7rem;
+}
+.cnr-day::before {
+  content: ""; position: absolute; left: -1.33rem; top: 1.05rem; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--muted);
+}
+.cnr-day.selected {
+  border: 2px solid var(--down); padding: calc(.8rem - 1px) calc(1rem - 1px) calc(.85rem - 1px);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--down) 12%, transparent);
+}
+.cnr-day.selected::before { background: var(--down); left: calc(-1.33rem - 1px); }
+.cnr-day.gap { border-style: dashed; background: transparent; }
+.cnr-day.gap .cnr-day-text { color: var(--muted); font-style: italic; }
+.cnr-day-head { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-bottom: .4rem; }
+.cnr-day-date { font-weight: 600; font-size: 1rem; margin-right: .15rem; }
+.cnr-badge {
+  font-size: .74rem; font-weight: 600; padding: .12rem .5rem; border-radius: 999px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.cnr-badge.up { background: color-mix(in srgb, var(--up) 14%, transparent); color: var(--up); }
+.cnr-badge.down { background: color-mix(in srgb, var(--down) 13%, transparent); color: var(--down); }
+.cnr-bigtag {
+  font-size: .68rem; font-weight: 600; padding: .12rem .5rem; border-radius: 999px;
+  background: var(--down); color: #fff; white-space: nowrap;
+}
+.cnr-sel {
+  margin-left: auto; font-size: .66rem; font-weight: 700; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--down); white-space: nowrap;
+}
+.cnr-day-text { margin: 0 0 .5rem; line-height: 1.6; font-size: .93rem; }
+.cnr-day .cnr-chips { margin-top: 0; }
+
+/* ---------- Ask tab: checks panel (dark in both themes) ---------- */
+
+.st-key-checks_card {
+  background: #15181E; color: #E9ECF1; border: 1px solid #2B303A; border-radius: 14px;
+  padding: 1.15rem 1.25rem .9rem;
+}
+.cnr-checks-title { font-weight: 600; font-size: 1.08rem; margin: 0 0 .6rem; color: #fff; }
+.cnr-checks { list-style: none; margin: 0; padding: 0; }
+.cnr-checks > li {
+  display: flex; gap: .7rem; padding: .6rem 0; border-top: 1px solid rgba(255,255,255,.09);
+  font-size: .86rem; line-height: 1.45;
+}
+.cnr-checks > li:first-child { border-top: none; padding-top: .2rem; }
+.cnr-checks .mark {
+  flex: none; width: 1.35rem; height: 1.35rem; border-radius: 50%; display: inline-grid;
+  place-items: center; font-size: .72rem; font-weight: 700; margin-top: .05rem;
+}
+.cnr-checks li.ok .mark { background: rgba(46,160,67,.22); color: #6BDA87; }
+.cnr-checks li.warn .mark { background: rgba(217,154,0,.24); color: #F2C14A; }
+.cnr-checks li.info .mark { background: rgba(124,147,240,.24); color: #A9B9F7; }
+.cnr-checks b { display: block; color: #fff; font-weight: 600; margin-bottom: .05rem; }
+.cnr-checks span { color: rgba(233,236,241,.74); }
+.cnr-fixes { margin: .3rem 0 0; padding-left: 1rem; font-size: .8rem; color: rgba(233,236,241,.66); }
+.st-key-checks_card button { padding-left: 0; }
+.st-key-checks_card button p { color: #A9B9F7 !important; font-weight: 600; }
+.st-key-checks_card button:hover p { color: #fff !important; }
+
 /* ---------- daily moves table ---------- */
 
 .cnr-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
@@ -178,4 +270,14 @@ h1, h2, h3 { letter-spacing: -0.015em; }
   .cnr-chip span.src { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
   .cnr-table th, .cnr-table td { padding: .45rem .3rem; }
   .cnr-tag { display: inline-block; margin: .2rem 0 0; }
+  .cnr-hero { margin-top: .2rem; }
+  .cnr-timeline { padding-left: 1.2rem; }
+  .cnr-timeline::before { left: .3rem; }
+  .cnr-day::before { left: -1.18rem; }
+  .cnr-day.selected::before { left: calc(-1.18rem - 1px); }
+  .cnr-sel { margin-left: 0; flex-basis: 100%; }
+  .st-key-checks_card { padding: 1rem; }
+  /* Day bubbles overlap at this width; the timeline cards carry the same notes,
+     and the markers and day buttons still select a day. */
+  .st-key-chart_card g.annotation:has(rect.bg[style*="fill-opacity: 1"]) { display: none; }
 }

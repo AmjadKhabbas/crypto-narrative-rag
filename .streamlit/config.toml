@@ -10,10 +10,12 @@ gatherUsageStats = false
 [client]
 toolbarMode = "minimal"
 
-# Light and dark themes: Streamlit follows the system setting, and the
-# app menu (top right, "Settings") can switch between them.
+# Light and dark themes: the app follows the system (OS/browser) colour setting.
+# toolbarMode = "minimal" above hides Streamlit's main menu, so there is no in-app
+# Settings switch; change the system setting to see the other theme.
 [theme]
 font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap, sans-serif"
 codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap, monospace"
 baseFontSize = 15
 baseRadius = "10px"
