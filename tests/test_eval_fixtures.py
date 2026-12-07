@@ -46,3 +46,24 @@ def test_every_expected_article_is_in_the_fixtures(run_evals):
     questions = json.loads((ROOT / "evals" / "questions.json").read_text(encoding="utf-8"))
     expected = {u for q in questions for u in q["expected_urls"]}
     assert expected and expected <= urls
+
+
+def test_agent_fixture_database_loads(monkeypatch):
+    import store
+
+    db = ROOT / "evals" / "fixtures" / "agent.db"
+    monkeypatch.setattr(store, "DB_PATH", db)
+    monkeypatch.setattr(retrieve, "INDEX_JSON", None)
+    monkeypatch.setattr(retrieve, "_index", None)
+    monkeypatch.setattr(retrieve, "_index_key", None)
+    monkeypatch.setattr(answer, "PRICES_JSON", None)
+    docs, vectors = retrieve.load_index()
+    assert len(docs) == len(vectors) == 117
+    assert min(d["published"][:10] for d in docs) == "2026-12-02"
+    prices = answer.load_prices()["coins"]
+    assert {c: (rows[0]["date"], len(rows) >= 365) for c, rows in prices.items()} == {
+        "BTC": ("2025-12-08", True), "ETH": ("2025-12-08", True)}
+    questions = json.loads((ROOT / "evals" / "agent_questions.json").read_text(encoding="utf-8"))
+    urls = {d["url"] for d in docs}
+    assert len(questions) == 10
+    assert all(u in urls for q in questions for u in q.get("cite_any", []))

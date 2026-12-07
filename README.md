@@ -11,7 +11,9 @@ yourself. It never claims that a headline caused a move.
 - **News:** RSS from CoinDesk, Cointelegraph and Decrypt
 - **Prices:** CoinGecko (free API), BTC and ETH, daily
 - **Search:** hybrid BM25 + embeddings (`all-MiniLM-L6-v2`), fused with reciprocal rank fusion
-- **Answers:** Claude (`claude-sonnet-5-5`) via the Anthropic SDK
+- **Answers:** Claude (`claude-sonnet-5-5`) via the Anthropic SDK: a tool-using research
+  agent gathers evidence, then a checked structured answer is written from it
+- **Time phrases:** "last week", "in November", "Dec 4" resolved in Python (dateparser + rules)
 - **UI:** Streamlit
 
 ## Architecture
@@ -28,9 +30,11 @@ flowchart LR
     DB --> IDX["index.py<br/>embeds new articles only<br/>(MiniLM)"]
     IDX --> DB
 
-    Q(["Question + date range"]) --> R
-    DB --> R["retrieve.py<br/>date filter → BM25 + vector<br/>→ RRF + recency boost"]
-    R --> GATE{"top raw<br/>similarity ≥ 0.3?"}
+    Q(["Question + date picker"]) --> AG["agent.py: Claude + tools, ≤ 6 calls<br/>resolve_time · search_news · get_prices<br/>find_event · biggest_moves"]
+    AG --> R["tools.py / retrieve.py<br/>date + coin filter → BM25 + vector<br/>→ RRF + recency boost"]
+    DB --> R
+    R --> AG
+    AG --> GATE{"top raw<br/>similarity ≥ 0.3?"}
     GATE -- no --> NC["'No relevant coverage found'<br/>(Claude not called)"]
     GATE -- yes --> ANS["answer.py<br/>articles + price table + coverage gaps<br/>→ Claude, JSON: intro · days · closing"]
     DB --> ANS
@@ -73,7 +77,10 @@ Other entry points:
 ```bash
 python retrieve.py "why is bitcoin down"                 # search only
 python retrieve.py --method vector -k 10 "ethereum ETF"  # compare methods
-python answer.py "what's the AI connection to the selloff?"
+python agent.py "what happened to bitcoin last week?"    # the research agent, with its steps
+python answer.py "what's the AI connection to the selloff?"  # the direct path (one search)
+python evals/time_eval.py --phrases-only                 # 20 time phrases, no API calls
+python evals/time_eval.py                                # + 10 agent questions (about $0.35)
 python evals/run_evals.py                                # evals on evals/fixtures/ (calls Claude)
 python evals/run_evals.py --retrieval-only               # no API calls
 python evals/run_evals.py --type causal_trap             # one question type, printed only
@@ -87,7 +94,8 @@ The tests cover deduplication, RRF fusion, date filtering, the answer checks (ca
 words, citation numbers), structured answers (validation, retry, plain-text
 fallback), the frozen eval fixtures, the SQLite store, incremental ingest (fake
 feeds and CoinGecko), the JSON migration (the database must search exactly like the
-old JSON index), and a Streamlit smoke test that loads `app.py`
+old JSON index), time phrases, the agent's tools, the research loop with Claude
+stubbed (tool choice, the 6-call cap, fallbacks, cost accounting), and a Streamlit smoke test that loads `app.py`
 and fails on any exception in the page. They make no network or Claude calls and
 don't load the embedding model.
 
@@ -123,6 +131,30 @@ Why a release asset:
 | Hosted DB (Turso, Supabase, S3/R2) | Best for production | Account, secret, maybe cost, more code |
 
 At about 30 articles a day the database grows roughly 15–20 MB a year.
+
+## The research agent
+
+`agent.py` answers in two stages:
+
+1. **Research.** Claude gets five tools and decides which to call, at most 6 calls in
+   total (calls past the cap are refused and research stops):
+   - `resolve_time(text)`: a time phrase to an exact UTC range, in plain Python
+     (`timeparse.py`). Weeks run Monday to Sunday; "past week" is the last 7 days;
+     a short "this week" is labelled, e.g. "Dec 7 (week so far: 1 day)".
+   - `search_news(query, date_from, date_to, coin)`: hybrid search, optionally
+     limited to articles that mention BTC or ETH. For ranges over 10 days it searches
+     the 5 biggest-move days, 3 articles each, so long ranges aren't just "top 6".
+   - `get_prices`, `biggest_moves`: CoinGecko daily data from the database.
+   - `find_event(description)`: searches the whole archive and returns the likeliest
+     days with evidence, for questions like "when did Trump Media get a margin call?".
+2. **Answer.** `answer.compose()` writes the structured answer from the articles the
+   tools returned, with every existing check. Claude can only cite articles a tool
+   actually found.
+
+A time phrase in the question overrides the date picker; the page shows the range
+used and where it came from under the headline, and an "Agent steps" list in the
+checks panel. If Claude never searches, the app runs one search itself (marked in
+the steps). If the agent itself fails, the app falls back to the direct path.
 
 ## Design decisions
 
@@ -222,6 +254,35 @@ What the numbers say:
   one expected article for every question. The small recall gap (79% vs 75%) is the
   only signal. Harder, vaguer questions are needed.
 
+### Time phrases and the agent (`evals/time_eval.py`)
+
+- **resolve_time: 20/20** phrases in `evals/time_cases.json` (today fixed; includes
+  "this week" on a Monday, Tuesday and Thursday for the "week so far" label).
+- **Agent: 10 questions** over a frozen database (`evals/fixtures/agent.db`: news
+  Dec 2–7, a year of prices), today fixed at 2026-12-07:
+
+| Check | Result |
+|---|---|
+| Tool choice (required tools called) | 10/10 |
+| Step cap (at most 6 calls) | 10/10 (most calls used: 4) |
+| Resolved range (and label) | 9/9 |
+| Answered vs no-coverage as expected | 10/10 |
+| Checks clean (no causal words, valid citations) | 10/10 |
+| Expected evidence cited | 6/6 |
+| Tool calls per question (mean) | 2.7 |
+| Time per question (mean) | 16.4 s |
+| Cost per question (mean) / total | $0.035 / $0.35 |
+
+What the numbers say:
+- **The cap was never hit live.** Even the question built to tempt one call per day
+  used 4. The cap is covered by unit tests with a scripted Claude instead.
+- **The agent is slower:** 16.4 s per question against 9.9 s for the direct path.
+- **Price-only questions get "no coverage".** "How much did ether fall in November?"
+  called `get_prices` correctly, but there are no articles before Dec 2, so the
+  answer stage stops at the no-coverage cutoff.
+
+Full output: `evals/time_results.md`, `evals/agent_answers.json`.
+
 ## Example: the guardrail rewriting a causal claim
 
 The CoinDesk summary for *"Bitcoin falls below $42,000, leaving leveraged traders and
@@ -261,6 +322,12 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
   - Streamlit now binds to localhost only.
 
 ## Limitations
+
+- **Short ranges can miss a big-move day.** For 10 days or less, `search_news` takes
+  the top 6 articles overall. Asked about last week, it returned Dec 3–5 and missed
+  Dec 6 (+7.8%), although that day has 12 articles.
+- **Price-only questions end in "no coverage"** when the range has no articles, even
+  though the agent fetched the prices.
 
 - **The published database is public.** The release asset of a public repo can be
   downloaded by anyone, so it republishes the feeds' summaries alongside links.
