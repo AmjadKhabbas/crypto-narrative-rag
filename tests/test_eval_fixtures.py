@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 import answer
-import index
 import retrieve
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,14 +16,14 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @pytest.fixture
 def run_evals(monkeypatch):
-    # Remember the real paths so use_data() is undone after the test.
-    for module, name in ((index, "INDEX_PATH"), (index, "EMBEDDINGS_PATH"), (retrieve, "INDEX_PATH"),
-                         (retrieve, "EMBEDDINGS_PATH"), (answer, "PRICES_PATH"), (retrieve, "_index")):
+    # Remember the real settings so use_fixtures() is undone after the test.
+    for module, name in ((retrieve, "INDEX_JSON"), (retrieve, "_index"), (retrieve, "_index_key"),
+                         (answer, "PRICES_JSON")):
         monkeypatch.setattr(module, name, getattr(module, name))
     spec = importlib.util.spec_from_file_location("run_evals", ROOT / "evals" / "run_evals.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    module.use_data(module.FIXTURES_DIR)
+    module.use_fixtures(module.FIXTURES_DIR)
     return module
 
 

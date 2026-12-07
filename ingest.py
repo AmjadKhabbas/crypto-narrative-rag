@@ -1,6 +1,12 @@
-"""Fetch the last 7 days of crypto news (RSS) and BTC/ETH daily prices (CoinGecko).
+"""Fetch crypto news (RSS) and BTC/ETH daily prices (CoinGecko) into data/news.db.
 
-Writes data/articles.json and data/prices.json.
+Incremental and idempotent: only articles not stored yet are added (by URL, or a
+near-identical title within two days), and only missing price days are fetched. The
+first run backfills daily prices as far back as CoinGecko's free tier allows.
+Run `python index.py` afterwards to embed the new articles.
+
+Exit code 1 (after saving whatever did arrive) if a feed returned no items or a
+price fetch failed, so a scheduled run fails visibly.
 
 Usage:
     python ingest.py
@@ -9,24 +15,20 @@ Usage:
 from __future__ import annotations
 
 import calendar
-import json
 import os
 import re
 import sys
 import time
-from datetime import UTC, datetime, timedelta
-from difflib import SequenceMatcher
+from datetime import UTC, date, datetime
 from html import unescape
-from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import feedparser
 import requests
 from dotenv import load_dotenv
 
-DATA_DIR = Path(__file__).parent / "data"
-ARTICLES_PATH = DATA_DIR / "articles.json"
-PRICES_PATH = DATA_DIR / "prices.json"
+import store
+from store import normalize_title, normalize_url  # noqa: F401  (re-exported for callers and tests)
 
 FEEDS = {
     "CoinDesk": "https://www.coindesk.com/arc/outboundfeeds/rss/",
@@ -34,8 +36,10 @@ FEEDS = {
     "Decrypt": "https://decrypt.co/feed",
 }
 COINS = {"BTC": "bitcoin", "ETH": "ethereum"}
-DAYS = 7
-TITLE_SIMILARITY = 0.9  # titles at least this similar count as duplicates
+# Days of price history to request on the first run, longest first. CoinGecko's docs
+# give the free (Demo/public) tier 365 days, its pricing page says 2 years; a range the
+# tier doesn't cover is refused, and the next value is tried.
+BACKFILL_DAYS = (730, 365)
 USER_AGENT = "crypto-narrative-rag/0.1"
 TIMEOUT = 20
 
@@ -68,9 +72,21 @@ def clean_url(url: str) -> str:
     return urlunsplit(parts._replace(query=urlencode(query), fragment=""))
 
 
-def fetch_feed(source: str, url: str) -> list[dict]:
-    resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT)
+def get_with_retry(url: str, attempts: int = 2, **kwargs) -> requests.Response:
+    """GET, retrying once after a rate limit (429) or server error (5xx)."""
+    for attempt in range(attempts):
+        resp = requests.get(url, **kwargs)
+        if (resp.status_code != 429 and resp.status_code < 500) or attempt + 1 == attempts:
+            break
+        wait = min(int(resp.headers.get("Retry-After", 0) or 0), 120) or 30
+        print(f"  {resp.status_code} from {urlsplit(url).netloc}, retrying in {wait}s...")
+        time.sleep(wait)
     resp.raise_for_status()
+    return resp
+
+
+def fetch_feed(source: str, url: str) -> list[dict]:
+    resp = get_with_retry(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT)
     # CoinDesk sends empty <dc:description/> and <content:encoded/> tags, which
     # feedparser lets overwrite the real <description>. Drop empty tags first.
     raw = re.sub(rb"<(dc:description|content:encoded)\s*/>", b"", resp.content)
@@ -93,74 +109,36 @@ def fetch_feed(source: str, url: str) -> list[dict]:
     return articles
 
 
-def normalize_url(url: str) -> str:
-    return url.split("?")[0].split("#")[0].rstrip("/").lower()
-
-
-def normalize_title(title: str) -> str:
-    return re.sub(r"[^a-z0-9 ]", "", title.lower()).strip()
-
-
-def deduplicate(articles: list[dict]) -> list[dict]:
-    """Drop repeated URLs and near-identical titles, keeping the first seen."""
-    kept: list[dict] = []
-    seen_urls: set[str] = set()
-    seen_titles: list[str] = []
-    for a in articles:
-        url = normalize_url(a["url"])
-        title = normalize_title(a["title"])
-        if url in seen_urls:
-            continue
-        if any(SequenceMatcher(None, title, t).ratio() >= TITLE_SIMILARITY for t in seen_titles):
-            continue
-        seen_urls.add(url)
-        seen_titles.append(title)
-        kept.append(a)
-    return kept
-
-
-def load_previous_articles() -> list[dict]:
-    """Articles saved by earlier runs. Feeds only hold their latest ~25-40 items
-    (a few days), so keeping old ones is how the file covers a full 7 days."""
-    if not ARTICLES_PATH.exists():
-        return []
-    articles = json.loads(ARTICLES_PATH.read_text(encoding="utf-8"))
-    for a in articles:
-        a["url"] = clean_url(a["url"])
-    return articles
-
-
-def ingest_articles(cutoff: datetime) -> tuple[list[dict], dict[str, int]]:
+def fetch_all_feeds() -> tuple[list[dict], dict[str, int], list[str]]:
+    """Every feed's items, the item count per source, and problems (empty or failed feeds)."""
     fetched: list[dict] = []
     per_source: dict[str, int] = {}
+    problems: list[str] = []
     for source, url in FEEDS.items():
         try:
             items = fetch_feed(source, url)
         except requests.RequestException as e:
-            print(f"  ! {source}: {e}")
             items = []
+            problems.append(f"{source} feed failed: {e}")
+        else:
+            if not items:
+                problems.append(f"{source} feed returned no items")
         per_source[source] = len(items)
         fetched.extend(items)
-
-    previous = load_previous_articles()
-    # Fresh copies go first so they win over older saved copies of the same URL.
-    recent = [a for a in fetched + previous if datetime.fromisoformat(a["published"]) >= cutoff]
-    articles = deduplicate(recent)
-    articles.sort(key=lambda a: a["published"], reverse=True)
-    stats = {**per_source, "_fetched": len(fetched), "_previous": len(previous), "_recent": len(recent)}
-    return articles, stats
+    return fetched, per_source, problems
 
 
 # ---------- prices ----------
 
-def fetch_daily_prices(coin_id: str, api_key: str | None) -> list[dict]:
+def fetch_market_chart(coin_id: str, days: int, api_key: str | None) -> list[tuple[datetime, float]]:
+    """CoinGecko daily points: one at 00:00 UTC per day, then one for "now"."""
     headers = {"User-Agent": USER_AGENT}
     if api_key:
         headers["x-cg-demo-api-key"] = api_key
     for attempt in range(3):
         resp = requests.get(
             f"https://api.coingecko.com/api/v3/coins/{coin_id}/market_chart",
-            params={"vs_currency": "usd", "days": DAYS, "interval": "daily"},
+            params={"vs_currency": "usd", "days": days, "interval": "daily"},
             headers=headers,
             timeout=TIMEOUT,
         )
@@ -170,73 +148,101 @@ def fetch_daily_prices(coin_id: str, api_key: str | None) -> list[dict]:
         print(f"  CoinGecko rate limit, retrying {coin_id} in {wait}s...")
         time.sleep(wait)
     resp.raise_for_status()
-    # One point per day at 00:00 UTC, plus a final point for "now".
-    # Keep the exact time: the 00:00 price of day D+1 is the close of day D.
-    rows = []
-    for ms, price in resp.json()["prices"]:
-        t = datetime.fromtimestamp(ms / 1000, tz=UTC)
-        rows.append({"time": t.isoformat(), "date": t.date().isoformat(), "price_usd": round(price, 2)})
-    return rows
+    return [(datetime.fromtimestamp(ms / 1000, tz=UTC), round(price, 2))
+            for ms, price in resp.json()["prices"]]
 
 
-def ingest_prices() -> dict:
+def split_points(points: list[tuple[datetime, float]]) -> tuple[list[tuple[str, float]], tuple | None]:
+    """(date, price) rows for the 00:00 UTC points, and the final intraday point if any.
+
+    The 00:00 price of day D+1 is the close of day D, so only those are stored by date;
+    the "now" point is kept separately and replaced on every run.
+    """
+    daily = [(t.date().isoformat(), p) for t, p in points if (t.hour, t.minute) == (0, 0)]
+    latest = points[-1] if points and (points[-1][0].hour, points[-1][0].minute) != (0, 0) else None
+    return daily, latest
+
+
+def days_to_request(span: tuple[date, date] | None, backfilled: bool, today: date) -> tuple[int, ...]:
+    """Backfill once per coin (also after importing a few days from the old JSON);
+    afterwards fetch from the last stored day (re-fetched: it may have been partial)."""
+    if span is None or not backfilled:
+        return BACKFILL_DAYS
+    return (max((today - span[1]).days + 1, 2),)
+
+
+def update_prices(conn, symbol: str, coin_id: str, api_key: str | None, today: date) -> str:
+    """Fetch and store the missing days for one coin; returns a one-line report."""
+    backfilled = store.get_meta(conn, f"price_backfill:{symbol}") is not None
+    tries = days_to_request(store.price_span(conn, symbol), backfilled, today)
+    for i, days in enumerate(tries):
+        try:
+            points = fetch_market_chart(coin_id, days, api_key)
+        except requests.HTTPError as e:
+            refused = e.response is not None and e.response.status_code in (400, 401, 403, 422)
+            if refused and i + 1 < len(tries):
+                print(f"  {symbol}: {days} days refused ({e.response.status_code}), trying {tries[i + 1]}")
+                continue
+            raise
+        break
+    daily, latest = split_points(points)
+    store.upsert_prices(conn, symbol, daily)
+    if latest:
+        store.set_latest_price(conn, symbol, *latest)
+    if not backfilled and daily:
+        with conn:  # remember the backfill (and how far back the free tier went)
+            store.set_meta(conn, f"price_backfill:{symbol}", f"{days} days from {daily[0][0]}")
+    span = f"{daily[0][0]} to {daily[-1][0]}" if daily else "no daily points"
+    return f"{symbol}: requested {days} days, stored {len(daily)} ({span})"
+
+
+def ingest_prices(conn, today: date) -> list[str]:
+    """Update every coin; returns problems. A failed coin keeps its stored prices."""
     api_key = os.getenv("COINGECKO_API_KEY") or None
-    previous = {}
-    if PRICES_PATH.exists():
-        previous = json.loads(PRICES_PATH.read_text(encoding="utf-8")).get("coins", {})
-    prices = {}
+    problems = []
     for i, (symbol, coin_id) in enumerate(COINS.items()):
         if i:
             time.sleep(2)  # be gentle with the free tier
         try:
-            prices[symbol] = fetch_daily_prices(coin_id, api_key)
+            print("  " + update_prices(conn, symbol, coin_id, api_key, today))
         except requests.RequestException as e:
-            # Keep the last good data rather than overwriting it with nothing.
-            prices[symbol] = previous.get(symbol, [])
-            print(f"  ! CoinGecko {symbol}: {e} (kept {len(prices[symbol])} saved days)")
-    return {
-        "source": "CoinGecko",
-        "fetched_at": datetime.now(UTC).isoformat(),
-        "vs_currency": "usd",
-        "coins": prices,
-    }
+            problems.append(f"CoinGecko {symbol} failed: {e} (kept stored prices)")
+    with conn:
+        store.set_meta(conn, "prices_fetched_at", store.utc_iso(datetime.now(UTC)))
+    return problems
 
 
 # ---------- main ----------
 
-def save_json(path: Path, data) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+def report_problems(problems: list[str]) -> int:
+    for p in problems:
+        print(f"  ! {p}")
+        if os.getenv("GITHUB_ACTIONS"):
+            print(f"::error title=ingest::{p}")  # shows as an annotation on the run
+    return 1 if problems else 0
 
 
-def main() -> None:
+def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # titles contain curly quotes and emoji
     load_dotenv()
-    cutoff = datetime.now(UTC) - timedelta(days=DAYS)
+    conn = store.connect()
+    if store.article_count(conn) == 0 and (store.DB_PATH.parent / "articles.json").exists():
+        print("Empty database but data/articles.json exists: run `python migrate_json.py` "
+              "to import it (safe to run at any time).")
 
     print("Fetching RSS feeds...")
-    articles, stats = ingest_articles(cutoff)
+    fetched, per_source, problems = fetch_all_feeds()
     for source in FEEDS:
-        kept = sum(a["source"] == source for a in articles)
-        print(f"  {source:<14} fetched {stats[source]:>3}, kept {kept:>3}")
-    print(f"  fetched {stats['_fetched']} + {stats['_previous']} saved earlier; "
-          f"{stats['_recent']} within {DAYS} days; {len(articles)} after dedup")
-    if articles:
-        print(f"  covering {articles[-1]['published'][:10]} to {articles[0]['published'][:10]}")
-    save_json(ARTICLES_PATH, articles)
+        added = store.add_articles(conn, [a for a in fetched if a["source"] == source])
+        print(f"  {source:<14} fetched {per_source[source]:>3}, new {added:>3}")
+    print(f"  {store.article_count(conn)} articles stored")
 
     print("Fetching CoinGecko prices...")
-    prices = ingest_prices()
-    for symbol, rows in prices["coins"].items():
-        if rows:
-            print(f"  {symbol}: {len(rows)} points, {rows[0]['time'][:16]} ${rows[0]['price_usd']:,} "
-                  f"-> {rows[-1]['time'][:16]} ${rows[-1]['price_usd']:,}")
-        else:
-            print(f"  {symbol}: no data")
-    save_json(PRICES_PATH, prices)
-
-    print("Saved data/articles.json and data/prices.json")
+    problems += ingest_prices(conn, datetime.now(UTC).date())
+    conn.close()
+    print(f"Saved {store.DB_PATH.name}. Run `python index.py` to embed new articles.")
+    return report_problems(problems)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

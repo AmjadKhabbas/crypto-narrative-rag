@@ -201,6 +201,7 @@ def sparkline(values: list[float], color: str, width: int = 110, height: int = 3
 def header(docs: list[dict]) -> None:
     prices = load_prices()
     newest = max(d["published_dt"] for d in docs)
+    oldest = min(d["published_dt"] for d in docs)
     fetched = datetime.fromisoformat(prices["fetched_at"])
     stale = datetime.now(UTC) - newest > STALE_AFTER
     st.html(f"""
@@ -208,7 +209,7 @@ def header(docs: list[dict]) -> None:
         <p class="cnr-title">Crypto Narrative RAG</p></div>
       <p class="cnr-tagline">What's moving crypto, with sources. Coincidence, not causation.</p>
       <div class="cnr-fresh"><span class="cnr-dot{' stale' if stale else ''}"></span>
-        News through {day_label(newest)} · {len(docs)} articles ·
+        News {day_label(oldest)} to {day_label(newest)} · {len(docs)} articles stored ·
         Prices updated {day_label(fetched)}, {fetched:%H:%M} UTC
         {'· <b>run ingest.py to refresh</b>' if stale else ''}</div>
     """)

@@ -22,11 +22,13 @@ import argparse
 import json
 import sys
 from datetime import UTC, date, datetime, time
+from pathlib import Path
 
 import numpy as np
 from rank_bm25 import BM25Okapi
 
-from index import EMBEDDINGS_PATH, INDEX_PATH, embed, tokenize
+import store
+from index import document_text, embed, tokenize
 
 VECTOR_WEIGHT = 0.5
 BM25_WEIGHT = 0.5
@@ -35,23 +37,54 @@ RECENCY_WEIGHT = 0.1          # boost of up to 10% of the best possible score
 RECENCY_HALF_LIFE_DAYS = 3.0  # a 3-day-old article gets half the boost
 METHODS = ("rrf", "minmax", "vector")
 
-_index = None
+# Set to (index.json, embeddings.npy) to search a frozen JSON snapshot instead of
+# the database (the evals use evals/fixtures/ this way). None: data/news.db.
+INDEX_JSON: tuple[Path, Path] | None = None
+
+_index = None      # (docs, vectors)
+_index_key = None  # what _index was loaded from; None means it was set directly (tests)
+
+
+def _source_key():
+    paths = INDEX_JSON or (store.DB_PATH,)
+    return tuple((str(p), p.stat().st_mtime_ns if p.exists() else None) for p in paths)
+
+
+def _load_json(index_path: Path, embeddings_path: Path):
+    if not index_path.exists():
+        raise SystemExit(f"No index at {index_path}.")
+    docs = json.loads(index_path.read_text(encoding="utf-8"))["documents"]
+    return docs, np.load(embeddings_path)
+
+
+def _load_db():
+    if not store.DB_PATH.exists():
+        raise SystemExit("No database found. Run `python ingest.py` then `python index.py` "
+                         "(or `python migrate_json.py` once, to import the old JSON files).")
+    conn = store.connect()
+    try:
+        docs, vectors = store.load_articles(conn)
+    finally:
+        conn.close()
+    for d in docs:
+        d["text"] = document_text(d)
+        d["tokens"] = tokenize(d["text"])
+    return docs, vectors
 
 
 def load_index():
-    """Load documents and embeddings once; rebuild BM25 from the saved tokens."""
-    global _index
-    if _index is None:
-        if not INDEX_PATH.exists():
-            raise SystemExit("No index found. Run `python ingest.py` then `python index.py`.")
-        data = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
-        docs = data["documents"]
-        vectors = np.load(EMBEDDINGS_PATH)
-        if len(docs) != len(vectors):
-            raise SystemExit("index.json and embeddings.npy disagree. Run `python index.py` again.")
-        for d in docs:
-            d["published_dt"] = datetime.fromisoformat(d["published"])
-        _index = (docs, vectors)
+    """Documents and embeddings, loaded once and reloaded when the database changes
+    (ingest runs while the app is open). BM25 is rebuilt from the tokens per query."""
+    global _index, _index_key
+    if _index is not None and (_index_key is None or _index_key == _source_key()):
+        return _index
+    key = _source_key()
+    docs, vectors = _load_json(*INDEX_JSON) if INDEX_JSON else _load_db()
+    if len(docs) != len(vectors):
+        raise SystemExit("Documents and embeddings disagree. Run `python index.py --rebuild`.")
+    for d in docs:
+        d["published_dt"] = datetime.fromisoformat(d["published"])
+    _index, _index_key = (docs, vectors), key
     return _index
 
 

@@ -33,16 +33,19 @@ import re
 import sys
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import anthropic
 from dotenv import load_dotenv
 
-from index import DATA_DIR
+import store
 from retrieve import _to_datetime, load_index, retrieve
 
 log = logging.getLogger("answer")
 
-PRICES_PATH = DATA_DIR / "prices.json"
+# Set to a prices.json path to use a frozen JSON snapshot (the evals' fixtures).
+# None: the prices table in data/news.db.
+PRICES_JSON: Path | None = None
 MODEL = "claude-sonnet-5-5"
 TOP_K = 8
 MIN_RAW_SIM = 0.3          # below this, nothing retrieved is relevant enough to answer from
@@ -140,9 +143,18 @@ ANSWER_SCHEMA = {
 # ---------- prices ----------
 
 def load_prices() -> dict:
-    if not PRICES_PATH.exists():
+    if PRICES_JSON is not None:
+        return json.loads(PRICES_JSON.read_text(encoding="utf-8"))
+    if not store.DB_PATH.exists():
         raise SystemExit("No prices found. Run `python ingest.py` first.")
-    return json.loads(PRICES_PATH.read_text(encoding="utf-8"))
+    conn = store.connect()
+    try:
+        prices = store.load_prices(conn)
+    finally:
+        conn.close()
+    if not prices["coins"]:
+        raise SystemExit("No prices found. Run `python ingest.py` first.")
+    return prices
 
 
 def daily_moves(prices: dict, start: datetime, end: datetime) -> list[dict]:

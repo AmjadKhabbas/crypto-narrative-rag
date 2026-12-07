@@ -17,13 +17,13 @@ Results are printed and saved to evals/results.md.
 The questions refer to articles in a frozen snapshot, evals/fixtures/ (articles,
 index, embeddings and prices from 2026-12-06), so results stay comparable after new
 ingests. Questions are asked over the full date span of the index, so the run does
-not depend on today's date. --live uses data/ instead.
+not depend on today's date. --live uses data/news.db instead.
 
 Usage (from the project root):
     python evals/run_evals.py
     python evals/run_evals.py --retrieval-only     # no Claude calls
     python evals/run_evals.py --type causal_trap   # only those answers; printed, not saved
-    python evals/run_evals.py --live               # current data/ instead of the fixtures
+    python evals/run_evals.py --live               # data/news.db instead of the fixtures
 """
 
 from __future__ import annotations
@@ -40,8 +40,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import answer as answer_module  # noqa: E402
-import index as index_module  # noqa: E402
 import retrieve as retrieve_module  # noqa: E402
+import store  # noqa: E402
 from answer import BANNED_PHRASES, answer, find_banned_phrases  # noqa: E402
 from retrieve import METHODS, load_index, retrieve  # noqa: E402
 
@@ -53,12 +53,15 @@ K = 6
 NO_COVERAGE_PREFIX = "No relevant coverage found"
 
 
-def use_data(data_dir: Path) -> None:
-    """Point retrieval and answers at a data directory (the fixtures, or data/)."""
-    index_module.INDEX_PATH = retrieve_module.INDEX_PATH = data_dir / "index.json"
-    index_module.EMBEDDINGS_PATH = retrieve_module.EMBEDDINGS_PATH = data_dir / "embeddings.npy"
-    answer_module.PRICES_PATH = data_dir / "prices.json"
-    retrieve_module._index = None  # drop any index loaded from another directory
+def use_fixtures(data_dir: Path | None) -> None:
+    """Search and price a frozen JSON snapshot (evals/fixtures/); None: data/news.db."""
+    if data_dir is None:
+        retrieve_module.INDEX_JSON = None
+        answer_module.PRICES_JSON = None
+    else:
+        retrieve_module.INDEX_JSON = (data_dir / "index.json", data_dir / "embeddings.npy")
+        answer_module.PRICES_JSON = data_dir / "prices.json"
+    retrieve_module._index = None  # drop any index loaded from another source
 
 
 def index_window() -> tuple[str, str]:
@@ -207,14 +210,13 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--retrieval-only", action="store_true", help="skip the Claude calls")
-    parser.add_argument("--live", action="store_true", help="use data/ instead of evals/fixtures/")
+    parser.add_argument("--live", action="store_true", help="use data/news.db instead of evals/fixtures/")
     parser.add_argument("--type", help="only answer questions of this type (e.g. causal_trap); "
                                        "skips retrieval and prints without saving")
     args = parser.parse_args()
 
-    data_dir = index_module.DATA_DIR if args.live else FIXTURES_DIR
-    use_data(data_dir)
-    data_label = data_dir.relative_to(ROOT).as_posix()
+    use_fixtures(None if args.live else FIXTURES_DIR)
+    data_label = (store.DB_PATH if args.live else FIXTURES_DIR).relative_to(ROOT).as_posix()
 
     questions = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
     if args.type:

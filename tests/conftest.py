@@ -1,8 +1,9 @@
 """Shared fake data for tests that run answer() or the app without network or API key.
 
-A small week: three articles (1, 2 and 4 days ago) and daily BTC/ETH prices. BTC falls
-7% three days ago, a day with no articles, so it is a coverage gap and the biggest
-down day. The embedding search (answer.retrieve) and both Claude calls are stubbed.
+A small week: three articles (1, 2 and 4 days ago) and daily BTC/ETH prices, written
+to a temporary SQLite database (store.DB_PATH is pointed at it). BTC falls 7% three
+days ago, a day with no articles, so it is a coverage gap and the biggest down day.
+The embedding search (answer.retrieve) and both Claude calls are stubbed.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ import pytest
 
 import answer as answer_mod
 import retrieve
+import store
+from index import MODEL_NAME
 
 # Daily % move for the day that starts N days ago (move from that day's 00:00 to the next).
 BTC_MOVES = {8: 1.0, 7: 0.8, 6: -1.2, 5: 0.4, 4: -2.5, 3: -7.0, 2: -1.1, 1: 0.6}
@@ -83,6 +86,24 @@ class FakeEnv:
         return (data if isinstance(data, str) else json.dumps(data), stop)
 
 
+def use_temp_db(tmp_path, monkeypatch) -> None:
+    """Point every loader at tmp_path/news.db and drop any cached index."""
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "news.db")
+    monkeypatch.setattr(retrieve, "INDEX_JSON", None)
+    monkeypatch.setattr(retrieve, "_index", None)
+    monkeypatch.setattr(retrieve, "_index_key", None)
+    monkeypatch.setattr(answer_mod, "PRICES_JSON", None)
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    """An empty database at a temporary path, used by every loader."""
+    use_temp_db(tmp_path, monkeypatch)
+    conn = store.connect()
+    yield conn
+    conn.close()
+
+
 @pytest.fixture
 def fake_env(tmp_path, monkeypatch) -> FakeEnv:
     today = datetime.now(UTC).date()
@@ -94,10 +115,16 @@ def fake_env(tmp_path, monkeypatch) -> FakeEnv:
                      "text": f"{title}. Body text for the test."})
     env = FakeEnv(today=today, docs=docs, prices=_prices(today))
 
-    monkeypatch.setattr(retrieve, "_index", (docs, np.zeros((len(docs), 384), dtype=np.float32)))
-    prices_path = tmp_path / "prices.json"
-    prices_path.write_text(json.dumps(env.prices), encoding="utf-8")
-    monkeypatch.setattr(answer_mod, "PRICES_PATH", prices_path)
+    use_temp_db(tmp_path, monkeypatch)
+    conn = store.connect()
+    store.add_articles(conn, [{**d, "text": "Body text for the test."} for d in docs])
+    ids = [r["id"] for r in store.articles_without_embedding(conn)]
+    store.set_embeddings(conn, ids, np.zeros((len(ids), store.EMBEDDING_DIM)), MODEL_NAME)
+    for coin, rows in env.prices["coins"].items():
+        store.upsert_prices(conn, coin, [(r["date"], r["price_usd"]) for r in rows])
+    with conn:
+        store.set_meta(conn, "prices_fetched_at", env.prices["fetched_at"])
+    conn.close()
 
     def fake_retrieve(question, k=8, date_from=None, date_to=None):
         return [{"title": d["title"], "source": d["source"], "url": d["url"],

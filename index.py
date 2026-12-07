@@ -1,28 +1,24 @@
-"""Build the search index from data/articles.json.
+"""Embed articles in data/news.db that have no embedding yet.
 
-Each article is one document (title + summary); they are short, so no chunking.
-Writes:
-    data/index.json       document metadata, text and BM25 tokens (same order as embeddings)
-    data/embeddings.npy   one normalized all-MiniLM-L6-v2 vector per document
+Each article is one document (title + text); they are short, so no chunking. Vectors
+are stored with the article; BM25 tokens are rebuilt from the text when the index
+loads (retrieve.py), so only new articles cost anything here.
 
 Usage:
-    python index.py
+    python index.py             # embed new articles only
+    python index.py --rebuild   # re-embed everything (also automatic if the model changed)
 """
 
 from __future__ import annotations
 
-import json
+import argparse
 import re
 import sys
-from datetime import UTC, datetime
-from pathlib import Path
 
 import numpy as np
 
-DATA_DIR = Path(__file__).parent / "data"
-ARTICLES_PATH = DATA_DIR / "articles.json"
-INDEX_PATH = DATA_DIR / "index.json"
-EMBEDDINGS_PATH = DATA_DIR / "embeddings.npy"
+import store
+
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
 STOPWORDS = set(
@@ -64,37 +60,27 @@ def document_text(article: dict) -> str:
     return f"{article['title']}. {summary}".strip()
 
 
-def build_index() -> int:
-    articles = json.loads(ARTICLES_PATH.read_text(encoding="utf-8"))
-    docs = []
-    for a in articles:
-        text = document_text(a)
-        docs.append({
-            "title": a["title"],
-            "source": a["source"],
-            "url": a["url"],
-            "published": a["published"],
-            "text": text,
-            "tokens": tokenize(text),
-        })
-
-    vectors = embed([d["text"] for d in docs]) if docs else np.zeros((0, 384), dtype=np.float32)
-    np.save(EMBEDDINGS_PATH, vectors.astype(np.float32))
-    INDEX_PATH.write_text(
-        json.dumps({
-            "built_at": datetime.now(UTC).isoformat(),
-            "model": MODEL_NAME,
-            "documents": docs,
-        }, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    return len(docs)
+def embed_new(conn, rebuild: bool = False) -> int:
+    """Embed every article without a vector; returns how many were embedded."""
+    stored_model = store.get_meta(conn, "embedding_model")
+    if rebuild or (stored_model and stored_model != MODEL_NAME):
+        store.clear_embeddings(conn)
+    rows = store.articles_without_embedding(conn)
+    if not rows:
+        return 0
+    vectors = embed([document_text(dict(r)) for r in rows])
+    store.set_embeddings(conn, [r["id"] for r in rows], np.asarray(vectors), MODEL_NAME)
+    return len(rows)
 
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
-    n = build_index()
-    print(f"Indexed {n} articles -> data/index.json, data/embeddings.npy")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--rebuild", action="store_true", help="re-embed every article")
+    args = parser.parse_args()
+    conn = store.connect()
+    n = embed_new(conn, rebuild=args.rebuild)
+    print(f"Embedded {n} new articles; {store.article_count(conn)} in {store.DB_PATH.name}")
 
 
 if __name__ == "__main__":
