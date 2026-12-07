@@ -14,12 +14,16 @@
 
 Results are printed and saved to evals/results.md.
 
-The questions refer to articles in the current data/ snapshot. Questions are asked
-over the full date span of the index, so the run does not depend on today's date.
+The questions refer to articles in a frozen snapshot, evals/fixtures/ (articles,
+index, embeddings and prices from 2026-12-06), so results stay comparable after new
+ingests. Questions are asked over the full date span of the index, so the run does
+not depend on today's date. --live uses data/ instead.
 
 Usage (from the project root):
     python evals/run_evals.py
-    python evals/run_evals.py --retrieval-only   # no Claude calls
+    python evals/run_evals.py --retrieval-only     # no Claude calls
+    python evals/run_evals.py --type causal_trap   # only those answers; printed, not saved
+    python evals/run_evals.py --live               # current data/ instead of the fixtures
 """
 
 from __future__ import annotations
@@ -35,14 +39,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import answer as answer_module  # noqa: E402
+import index as index_module  # noqa: E402
+import retrieve as retrieve_module  # noqa: E402
 from answer import BANNED_PHRASES, answer, find_banned_phrases  # noqa: E402
 from retrieve import METHODS, load_index, retrieve  # noqa: E402
 
 QUESTIONS_PATH = ROOT / "evals" / "questions.json"
 RESULTS_PATH = ROOT / "evals" / "results.md"
 ANSWERS_PATH = ROOT / "evals" / "answers.json"
+FIXTURES_DIR = ROOT / "evals" / "fixtures"
 K = 6
 NO_COVERAGE_PREFIX = "No relevant coverage found"
+
+
+def use_data(data_dir: Path) -> None:
+    """Point retrieval and answers at a data directory (the fixtures, or data/)."""
+    index_module.INDEX_PATH = retrieve_module.INDEX_PATH = data_dir / "index.json"
+    index_module.EMBEDDINGS_PATH = retrieve_module.EMBEDDINGS_PATH = data_dir / "embeddings.npy"
+    answer_module.PRICES_PATH = data_dir / "prices.json"
+    retrieve_module._index = None  # drop any index loaded from another directory
 
 
 def index_window() -> tuple[str, str]:
@@ -116,24 +132,27 @@ def yes(ok: bool) -> str:
     return "pass" if ok else "**FAIL**"
 
 
-def build_report(retrieval: list[dict], answers: list[dict] | None,
-                 date_from: str, date_to: str) -> str:
+def build_report(retrieval: list[dict] | None, answers: list[dict] | None,
+                 date_from: str, date_to: str, data_label: str) -> str:
     out = [
         "# Eval results",
         "",
         f"Run {datetime.now(UTC):%Y-%m-%d %H:%M} UTC over articles from "
-        f"{date_from} to {date_to}. Questions: `evals/questions.json`.",
-        "",
-        f"## Retrieval (top {K})",
-        "",
-        f"| Method | Hit rate@{K} | Recall@{K} | Questions | Missed entirely |",
-        "|---|---|---|---|---|",
+        f"{date_from} to {date_to}. Data: `{data_label}`. Questions: `evals/questions.json`.",
     ]
-    for r in retrieval:
-        missed = "; ".join(r["misses"]) or "none"
-        out.append(f"| {r['method']} | {pct(r['hit_rate'])} | {pct(r['recall'])} | {r['n']} | {missed} |")
-    out += ["", "Hit rate: at least one expected article retrieved. "
-            "Recall: share of all expected articles retrieved."]
+    if retrieval is not None:
+        out += [
+            "",
+            f"## Retrieval (top {K})",
+            "",
+            f"| Method | Hit rate@{K} | Recall@{K} | Questions | Missed entirely |",
+            "|---|---|---|---|---|",
+        ]
+        for r in retrieval:
+            missed = "; ".join(r["misses"]) or "none"
+            out.append(f"| {r['method']} | {pct(r['hit_rate'])} | {pct(r['recall'])} | {r['n']} | {missed} |")
+        out += ["", "Hit rate: at least one expected article retrieved. "
+                "Recall: share of all expected articles retrieved."]
 
     if answers is None:
         return "\n".join(out) + "\n"
@@ -188,24 +207,40 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--retrieval-only", action="store_true", help="skip the Claude calls")
+    parser.add_argument("--live", action="store_true", help="use data/ instead of evals/fixtures/")
+    parser.add_argument("--type", help="only answer questions of this type (e.g. causal_trap); "
+                                       "skips retrieval and prints without saving")
     args = parser.parse_args()
 
+    data_dir = index_module.DATA_DIR if args.live else FIXTURES_DIR
+    use_data(data_dir)
+    data_label = data_dir.relative_to(ROOT).as_posix()
+
     questions = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
+    if args.type:
+        questions = [q for q in questions if q["type"] == args.type]
+        if not questions:
+            raise SystemExit(f"No questions of type {args.type!r}.")
     date_from, date_to = index_window()
 
-    print("Evaluating retrieval...")
-    retrieval = eval_retrieval(questions, date_from, date_to)
+    retrieval = None
+    if not args.type:
+        print("Evaluating retrieval...")
+        retrieval = eval_retrieval(questions, date_from, date_to)
     answers = None
     if not args.retrieval_only:
         print("Evaluating answers...")
         answers = eval_answers(questions, date_from, date_to)
 
-    report = build_report(retrieval, answers, date_from, date_to)
+    report = build_report(retrieval, answers, date_from, date_to, data_label)
+    print()
+    print(report)
+    if args.type:
+        print("Partial run: not saved.")
+        return
     RESULTS_PATH.write_text(report, encoding="utf-8")
     if answers is not None:  # full answers, for reading what Claude actually wrote
         ANSWERS_PATH.write_text(json.dumps(answers, indent=2, ensure_ascii=False), encoding="utf-8")
-    print()
-    print(report)
     print(f"Saved {RESULTS_PATH.relative_to(ROOT)}")
 
 

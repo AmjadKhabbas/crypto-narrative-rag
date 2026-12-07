@@ -32,9 +32,9 @@ flowchart LR
     I --> R["retrieve.py<br/>date filter → BM25 + vector<br/>→ RRF + recency boost"]
     R --> GATE{"top raw<br/>similarity ≥ 0.3?"}
     GATE -- no --> NC["'No relevant coverage found'<br/>(Claude not called)"]
-    GATE -- yes --> ANS["answer.py<br/>articles + price table + coverage gaps<br/>→ Claude"]
+    GATE -- yes --> ANS["answer.py<br/>articles + price table + coverage gaps<br/>→ Claude, JSON: intro · days · closing"]
     P --> ANS
-    ANS --> CHK["Checks: causal words,<br/>citation numbers, coverage-gap note"]
+    ANS --> CHK["Checks: JSON schema (retry, then plain text),<br/>CoinGecko %, causal words, citation numbers,<br/>coverage-gap days"]
     CHK --> UI["app.py (Streamlit)<br/>answer · sources · price chart · retrieved articles"]
     NC --> UI
 ```
@@ -67,14 +67,18 @@ Other entry points:
 python retrieve.py "why is bitcoin down"                 # search only
 python retrieve.py --method vector -k 10 "ethereum ETF"  # compare methods
 python answer.py "what's the AI connection to the selloff?"
-python evals/run_evals.py                                # evals (calls Claude)
+python evals/run_evals.py                                # evals on evals/fixtures/ (calls Claude)
 python evals/run_evals.py --retrieval-only               # no API calls
+python evals/run_evals.py --type causal_trap             # one question type, printed only
+python evals/run_evals.py --live                         # current data/ instead of the fixtures
 ```
 
 ## Running tests
 
-The unit tests cover deduplication, RRF fusion, date filtering and the answer
-checks (causal words, citation numbers). They make no network or Claude calls and
+The tests cover deduplication, RRF fusion, date filtering, the answer checks (causal
+words, citation numbers), structured answers (validation, retry, plain-text
+fallback), the frozen eval fixtures, and a Streamlit smoke test that loads `app.py`
+and fails on any exception in the page. They make no network or Claude calls and
 don't load the embedding model.
 
 ```bash
@@ -112,13 +116,25 @@ the app replies "No relevant coverage found" and doesn't call Claude.
 **No-causation guardrail, in three layers:**
 1. **The prompt** forbids causal wording ("caused", "drove", "due to", "triggered",
    "sparked", "led to", …) and asks for timing language ("coincided with", "was
-   reported alongside").
+   reported alongside"). It also forbids "cause/caused/causes" when *denying* a
+   cause, and suggests "the articles do not say why prices fell" instead.
 2. **A check after generation** scans the answer for the banned phrases and flags any
    it finds in the app and the logs. It also checks that every `[n]` citation points
    to a real article.
 3. **Coverage gaps are computed in code.** If BTC or ETH moved 5% or more on a day
    with no articles, the prompt says so. If Claude leaves that out, the code adds the
    note itself.
+
+**Structured answers.** Claude replies in JSON (structured outputs): an intro, one
+entry per day (date, BTC/ETH %, summary, a short chart note, citation numbers) and a
+closing line. The code then:
+- validates the shape and the dates, retries once if the JSON is bad, and falls back
+  to a plain-text answer (checked the same way) if it is bad again;
+- replaces Claude's percentages with CoinGecko's, so the page never shows a made-up
+  number;
+- shortens chart notes to under 12 words (ending in "…") and adds an entry for every
+  big-move day with no articles;
+- runs the causal-word check on every text field, chart notes included.
 
 **Citations are built in code, not by the model.** Claude writes `[n]` markers only.
 The source list with URLs is built from the retrieved articles, so a link can't be
@@ -131,7 +147,9 @@ mistyped or made up.
 - **2 causal traps:** "What caused the bitcoin crash on December 4?", "Did OpenAI missing its revenue target cause crypto to fall?"
 - **2 no coverage:** sourdough, Ethereum ETF flows
 
-Full output is in `evals/results.md`.
+The evals run on a frozen copy of the data in `evals/fixtures/` (articles, index,
+embeddings and prices from 2026-12-06), so later ingests don't change the questions'
+answers. `--live` runs them on `data/` instead. Full output is in `evals/results.md`.
 
 **Retrieval (top 6):**
 
@@ -141,17 +159,25 @@ Full output is in `evals/results.md`.
 | minmax | 100% | 75% |
 | vector | 100% | 79% |
 
-**Answers (rrf):**
+**Answers (rrf), plain text vs structured JSON:**
 
-| Check | Result |
-|---|---|
-| No-coverage handled correctly | 9/10 |
-| Answers free of causal words | 10/10 (including both causal traps) |
-| Answers with only valid citations | 10/10 |
-| Average response time (Claude calls) | 6.7 s |
-| Average length | 175 words (prompt asks for under ~200) |
+| Check | Plain text (Dec 6) | Structured (Dec 7) |
+|---|---|---|
+| No-coverage handled correctly | 9/10 | 9/10 |
+| Answers free of causal words | 10/10 | 9/10, then 2/2 on the causal traps after the fix below |
+| Answers with only valid citations | 10/10 | 10/10 |
+| JSON retries / plain-text fallbacks | – | 0 / 0 |
+| Average response time (Claude calls) | 6.7 s | 9.9 s |
+| Average length | 175 words | 170 words |
 
 What the numbers say:
+- **The structured run's causal-word failure was a false positive.** On "What caused
+  the bitcoin crash on December 4?" the answer *denied* causation, saying the articles
+  "cannot establish what caused the December 4 drop", but the word "caused" is on the
+  banned list, so the check flagged it. The prompt now forbids "cause/caused/causes"
+  even in a denial and offers "the articles do not say why prices fell" instead.
+  Rerunning only the two causal-trap questions (`--type causal_trap`) then passed 2/2.
+  The full table above was not rerun after the fix.
 - **The one failure is the Ethereum ETF question.** Its best match, a *Bitcoin* ETF
   article, has a raw similarity of 0.45, so it passes the 0.3 gate. Claude did open
   with "The articles don't report any Ethereum ETF flow figures", but the code-level
@@ -203,10 +229,11 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
 
 - **Summaries, not articles.** Claude only sees about 150 characters per story, so
   answers are only as detailed as the RSS summaries.
-- **The eval set depends on a data snapshot.** The expected URLs are from
-  Dec 2–5, 2026. `ingest.py` prunes articles older than 7 days, so after a fresh
-  ingest these articles disappear and the eval needs a frozen copy of the data, or
-  new questions.
+- **The eval set is tied to one data snapshot.** The expected URLs are from
+  Dec 2–5, 2026, frozen in `evals/fixtures/`. New questions are needed to evaluate
+  newer data (`--live`).
+- **Structured answers are slower.** JSON output adds about 3 s per answer (9.9 s vs
+  6.7 s on average in the evals).
 - **The eval is small.** There are 10 questions and a single run, and Claude's
   output varies from run to run.
 - **The causal check is a word list.** It catches "triggered" but not, say, "weighed
@@ -221,8 +248,8 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
 - **LLM-as-judge evals:** score faithfulness (is each sentence supported by its
   cited article?), implied causation that a word list misses, and whether
   no-coverage answers actually say so. Run several samples per question.
-- **A frozen eval dataset** in `evals/` so results are reproducible over time, plus
-  harder retrieval questions that separate the methods.
+- **Harder retrieval questions** that separate the methods, plus several runs per
+  question to measure how much answers vary.
 - **Deployment:**
   - Containerise the app and schedule `ingest.py` + `index.py` daily (cron or a
     GitHub Action).

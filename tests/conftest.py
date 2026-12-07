@@ -1,0 +1,120 @@
+"""Shared fake data for tests that run answer() or the app without network or API key.
+
+A small week: three articles (1, 2 and 4 days ago) and daily BTC/ETH prices. BTC falls
+7% three days ago, a day with no articles, so it is a coverage gap and the biggest
+down day. The embedding search (answer.retrieve) and both Claude calls are stubbed.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
+
+import numpy as np
+import pytest
+
+import answer as answer_mod
+import retrieve
+
+# Daily % move for the day that starts N days ago (move from that day's 00:00 to the next).
+BTC_MOVES = {8: 1.0, 7: 0.8, 6: -1.2, 5: 0.4, 4: -2.5, 3: -7.0, 2: -1.1, 1: 0.6}
+ETH_MOVES = {8: 0.5, 7: 1.1, 6: -0.6, 5: 0.2, 4: -1.8, 3: -4.4, 2: 0.9, 1: -0.3}
+ARTICLES = [  # (days ago, source, title)
+    (1, "CoinDesk", "Bitcoin slips as ETF outflows continue"),
+    (2, "Cointelegraph", "Ether holds $3,000 while staking deposits rise"),
+    (4, "Decrypt", "Trump Media adds bitcoin to its treasury"),
+]
+
+
+def _prices(today: date) -> dict:
+    coins = {}
+    for coin, base, moves in (("BTC", 90_000.0, BTC_MOVES), ("ETH", 3_000.0, ETH_MOVES)):
+        price, rows = base, []
+        for ago in range(8, -1, -1):
+            day = today - timedelta(days=ago)
+            rows.append({"time": datetime.combine(day, time.min, UTC).isoformat(),
+                         "date": day.isoformat(), "price_usd": round(price, 6)})
+            price *= 1 + moves.get(ago, 0.0) / 100
+        coins[coin] = rows
+    return {"fetched_at": datetime.now(UTC).isoformat(), "coins": coins}
+
+
+@dataclass
+class FakeEnv:
+    today: date
+    docs: list[dict]
+    prices: dict
+    structured_replies: list[tuple[str, str]] = field(default_factory=list)
+    text_reply: tuple[str, bool] = ("BTC fell over the same days as reports of ETF outflows [1].", False)
+    structured_calls: int = 0
+    text_calls: int = 0
+
+    def day(self, ago: int) -> str:
+        return (self.today - timedelta(days=ago)).isoformat()
+
+    def move(self, coin: str, ago: int) -> float:
+        rows = {r["date"]: r["price_usd"] for r in self.prices["coins"][coin]}
+        p0, p1 = rows[self.day(ago)], rows[self.day(ago - 1)]
+        return round((p1 / p0 - 1) * 100, 2)
+
+    def good_answer(self, **changes) -> dict:
+        """A valid structured answer; keyword arguments override top-level fields."""
+        def entry(ago, summary, note, cites):
+            return {"date": self.day(ago), "btc_pct": self.move("BTC", ago),
+                    "eth_pct": self.move("ETH", ago), "summary": summary, "note": note,
+                    "citations": cites}
+        data = {
+            "intro": "Bitcoin and ether both fell over the week (CoinGecko), alongside "
+                     "reports of ETF outflows [1].",
+            "days": [
+                entry(4, "Decrypt reported Trump Media adding bitcoin to its treasury [3].",
+                      "Trump Media adds bitcoin to its treasury", [3]),
+                entry(2, "Cointelegraph reported ether holding $3,000 as staking deposits rose [2].",
+                      "Ether holds $3,000 as staking deposits rise", [2]),
+                entry(1, "CoinDesk reported continued ETF outflows [1].", "ETF outflows continue", [1]),
+            ],
+            "closing": f"No articles cover BTC's 7% fall on {self.day(3)}.",
+        }
+        data.update(changes)
+        return data
+
+    def reply(self, data: dict | str, stop: str = "end_turn") -> tuple[str, str]:
+        return (data if isinstance(data, str) else json.dumps(data), stop)
+
+
+@pytest.fixture
+def fake_env(tmp_path, monkeypatch) -> FakeEnv:
+    today = datetime.now(UTC).date()
+    docs = []
+    for ago, source, title in ARTICLES:
+        published = datetime.combine(today - timedelta(days=ago), time(14, 30), UTC)
+        docs.append({"title": title, "source": source, "url": f"https://example.com/{ago}",
+                     "published": published.isoformat(), "published_dt": published,
+                     "text": f"{title}. Body text for the test."})
+    env = FakeEnv(today=today, docs=docs, prices=_prices(today))
+
+    monkeypatch.setattr(retrieve, "_index", (docs, np.zeros((len(docs), 384), dtype=np.float32)))
+    prices_path = tmp_path / "prices.json"
+    prices_path.write_text(json.dumps(env.prices), encoding="utf-8")
+    monkeypatch.setattr(answer_mod, "PRICES_PATH", prices_path)
+
+    def fake_retrieve(question, k=8, date_from=None, date_to=None):
+        return [{"title": d["title"], "source": d["source"], "url": d["url"],
+                 "date": d["published"], "text": d["text"], "raw_sim": 0.62 - 0.1 * i,
+                 "score": 0.03 - 0.005 * i} for i, d in enumerate(docs)]
+
+    def fake_structured(prompt):
+        env.structured_calls += 1
+        if env.structured_replies:
+            return env.structured_replies.pop(0)
+        return env.reply(env.good_answer())
+
+    def fake_text(prompt):
+        env.text_calls += 1
+        return env.text_reply
+
+    monkeypatch.setattr(answer_mod, "retrieve", fake_retrieve)
+    monkeypatch.setattr(answer_mod, "call_claude_structured", fake_structured)
+    monkeypatch.setattr(answer_mod, "call_claude", fake_text)
+    return env

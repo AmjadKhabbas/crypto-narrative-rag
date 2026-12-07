@@ -6,9 +6,18 @@ answer(question, date_from=None, date_to=None) -> {
     "articles":   every retrieved article (what Claude was shown),
     "price_moves": daily BTC/ETH moves in the window,
     "coverage_gaps": big-move days that have no articles,
-    "warnings":   problems found after generation (causal wording, bad citation numbers),
+    "warnings":   problems found after generation (causal wording, bad citation numbers,
+                  falling back to plain text),
+    "adjustments": fixes made to Claude's structured answer (CoinGecko % used, notes
+                  shortened, gap days added),
     "declined":   True if Claude declined to answer (the answer text says so),
+    "structured": {intro, days: [{date, btc_pct, eth_pct, summary, note, citations, gap}],
+                  closing}, or None for no-coverage, declined and plain-text answers,
+    "biggest_down_day": date of BTC's largest daily fall in the window, or None,
 }
+
+Claude returns JSON (structured outputs). If it is invalid twice, the answer falls
+back to plain text, checked the same way.
 
 Usage:
     python answer.py "what's driving crypto this week?"
@@ -23,7 +32,7 @@ import os
 import re
 import sys
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import anthropic
 from dotenv import load_dotenv
@@ -71,12 +80,61 @@ not even inside a quoted headline: BANNED_LIST. Describe timing only, \
 with phrasing such as "coincided with", "was reported alongside", "came as", or \
 "in the same period". If an article itself blames a move on something, do not repeat \
 that as fact; write, for example, "CoinDesk reported the drop alongside news of ... [3]".
+This holds even when you deny a cause: never write "cause", "caused" or "causes" at \
+all, not even in "the articles do not say what caused the drop". Write "the articles \
+do not say why prices fell" instead.
 4. If the coverage notes list big price moves on days with no articles, you must \
 say plainly that coverage is missing for those days.
+""".replace("BANNED_LIST", BANNED_LIST_TEXT)
+
+# Plain-text format: used only when the structured answer fails twice.
+TEXT_SYSTEM_PROMPT = SYSTEM_PROMPT + """\
 5. Keep the answer under about 200 words: one or two overview sentences, then a few \
 short bullet points, each with its date. Do not write a sources list at the end; it \
 is added for you.
-""".replace("BANNED_LIST", BANNED_LIST_TEXT)
+"""
+
+STRUCTURED_SYSTEM_PROMPT = SYSTEM_PROMPT + """\
+5. Reply in the JSON format you are given. Rules 1-4 apply to every text field.
+   - intro: one or two overview sentences for the whole period, with [n] citations.
+   - days: one entry per day that has notable coverage, oldest first, at most 7. \
+"date" is the UTC day as YYYY-MM-DD and must lie in the period. "btc_pct" and \
+"eth_pct" are that day's moves from the price table. "summary" is one or two \
+sentences on what was reported that day, with [n] citations. "note" is a chart \
+label of fewer than 12 words describing what was reported that day, with no \
+citation markers. "citations" lists the article numbers the summary relies on.
+   - closing: one sentence. If coverage is missing for big-move days, say so here.
+   Keep the whole answer under about 250 words. Do not write a sources list.
+"""
+
+NOTE_MAX_WORDS = 11        # notes must be under 12 words; longer ones are cut and end in "…"
+PCT_TOLERANCE = 0.1        # Claude's % may differ from CoinGecko by this much before we note it
+
+ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "intro": {"type": "string"},
+        "days": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "date": {"type": "string"},
+                    "btc_pct": {"type": "number"},
+                    "eth_pct": {"type": "number"},
+                    "summary": {"type": "string"},
+                    "note": {"type": "string"},
+                    "citations": {"type": "array", "items": {"type": "integer"}},
+                },
+                "required": ["date", "btc_pct", "eth_pct", "summary", "note", "citations"],
+                "additionalProperties": False,
+            },
+        },
+        "closing": {"type": "string"},
+    },
+    "required": ["intro", "days", "closing"],
+    "additionalProperties": False,
+}
 
 
 # ---------- prices ----------
@@ -167,23 +225,136 @@ def extract_citations(text: str, articles: list[dict]) -> tuple[list[dict], list
     return cited, bad
 
 
-# ---------- main entry point ----------
+# ---------- structured answers ----------
+
+class StructuredError(ValueError):
+    """Claude's JSON is missing, malformed or does not fit the answer schema."""
+
+
+def biggest_down_day(moves: list[dict], coin: str = "BTC") -> str | None:
+    """Date of the coin's largest daily fall in the window, or None if it never fell."""
+    falls = [m for m in moves if m["coin"] == coin and m["change_pct"] < 0]
+    return min(falls, key=lambda m: m["change_pct"])["date"] if falls else None
+
+
+def shorten_note(note: str) -> tuple[str, bool]:
+    """Notes are chart labels: drop [n] markers and keep them under 12 words."""
+    words = re.sub(r"\s*\[\d+\]", "", note).split()
+    if len(words) <= NOTE_MAX_WORDS:
+        return " ".join(words), False
+    return " ".join(words[:NOTE_MAX_WORDS]).rstrip(",;:.") + "…", True
+
+
+def _check_shape(data) -> None:
+    def need(ok: bool, what: str) -> None:
+        if not ok:
+            raise StructuredError(what)
+
+    need(isinstance(data, dict), "answer is not a JSON object")
+    need(set(data) == {"intro", "days", "closing"}, f"unexpected keys {sorted(data)}")
+    need(isinstance(data["intro"], str) and isinstance(data["closing"], str), "intro/closing not text")
+    need(isinstance(data["days"], list), "days is not a list")
+    for d in data["days"]:
+        need(isinstance(d, dict), "a day is not an object")
+        need(set(d) == {"date", "btc_pct", "eth_pct", "summary", "note", "citations"},
+             f"unexpected day keys {sorted(d)}")
+        need(all(isinstance(d[k], str) for k in ("date", "summary", "note")), "day text fields")
+        need(all(isinstance(d[k], (int, float)) and not isinstance(d[k], bool)
+                 for k in ("btc_pct", "eth_pct")), "day % fields are not numbers")
+        need(isinstance(d["citations"], list)
+             and all(isinstance(n, int) and not isinstance(n, bool) for n in d["citations"]),
+             "day citations are not integers")
+
+
+def parse_structured(raw: str, moves: list[dict], gaps: list[dict],
+                     start: datetime, end: datetime) -> tuple[dict, list[str]]:
+    """Validate Claude's JSON and line it up with the real data.
+
+    Returns (structured answer, adjustments). Raises StructuredError if the JSON is
+    unusable (bad JSON, wrong shape, a date outside the window, a repeated date).
+    Percentages are replaced with CoinGecko's, notes are shortened, and big-move days
+    without coverage get an entry of their own. Citation numbers are checked later,
+    on the rendered text, by the same check the plain-text answer uses.
+    """
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError) as e:
+        raise StructuredError(f"not valid JSON: {e}") from e
+    _check_shape(data)
+
+    real = {(m["coin"], m["date"]): m["change_pct"] for m in moves}
+    adjustments: list[str] = []
+    days, seen = [], set()
+    for d in data["days"]:
+        try:
+            day = date.fromisoformat(d["date"])
+        except ValueError as e:
+            raise StructuredError(f"bad date {d['date']!r}") from e
+        if not start.date() <= day <= end.date():
+            raise StructuredError(f"date {day} is outside {start.date()} to {end.date()}")
+        if day in seen:
+            raise StructuredError(f"date {day} appears twice")
+        seen.add(day)
+
+        summary = d["summary"].strip()
+        in_text = [int(x) for x in re.findall(r"\[(\d+)\]", summary)]
+        out = {"date": day.isoformat(), "summary": summary,
+               "citations": list(dict.fromkeys(in_text + d["citations"])), "gap": False}
+        for coin, key in (("BTC", "btc_pct"), ("ETH", "eth_pct")):
+            actual = real.get((coin, out["date"]))
+            if actual is not None and abs(d[key] - actual) > PCT_TOLERANCE:
+                adjustments.append(f"{coin} on {out['date']}: Claude said {d[key]:+.2f}%, "
+                                   f"CoinGecko shows {actual:+.2f}% (CoinGecko used)")
+            out[key] = actual
+        out["note"], cut = shorten_note(d["note"])
+        if cut:
+            adjustments.append(f"Chart note for {out['date']} shortened to {NOTE_MAX_WORDS} words")
+        days.append(out)
+
+    gap_dates = {g["date"] for g in gaps}
+    for d in days:
+        d["gap"] = d["date"] in gap_dates
+    for gap_date in sorted(gap_dates - {d["date"] for d in days}):
+        days.append({"date": gap_date, "btc_pct": real.get(("BTC", gap_date)),
+                     "eth_pct": real.get(("ETH", gap_date)),
+                     "summary": "No articles cover this day.", "note": "No news coverage",
+                     "citations": [], "gap": True})
+        adjustments.append(f"Added {gap_date}: a big price move with no articles")
+    days.sort(key=lambda d: d["date"])
+    return {"intro": data["intro"].strip(), "days": days, "closing": data["closing"].strip()}, adjustments
+
+
+def render_text(s: dict) -> str:
+    """The structured answer as plain text with [n] markers (CLI, evals, checks)."""
+    lines = [s["intro"], ""]
+    for d in s["days"]:
+        moves = ", ".join(f"{coin} {d[key]:+.1f}%" for coin, key in (("BTC", "btc_pct"), ("ETH", "eth_pct"))
+                          if d[key] is not None)
+        extra = "".join(f"[{n}]" for n in d["citations"] if f"[{n}]" not in d["summary"])
+        lines.append(f"- {d['date']}" + (f" ({moves})" if moves else "") + f": {d['summary']}{extra}")
+    lines += ["", s["closing"]]
+    return "\n".join(lines).strip()
+
+
+# ---------- calling Claude ----------
 
 DECLINED = "Claude declined to answer this question."
+STRUCTURED_ATTEMPTS = 2
+FALLBACK_WARNING = "Structured answer unavailable (invalid JSON twice); showing a plain-text answer."
 
 
-def call_claude(prompt: str) -> tuple[str, bool]:
-    """Return (answer text, declined)."""
+def _create(system: str, prompt: str, **extra):
     load_dotenv()
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise RuntimeError("ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key.")
     client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
     try:
-        response = client.messages.create(
+        return client.messages.create(
             model=MODEL,
             max_tokens=16000,
-            system=SYSTEM_PROMPT,
+            system=system,
             messages=[{"role": "user", "content": prompt}],
+            **extra,
         )
     except anthropic.AuthenticationError as e:
         raise RuntimeError("Anthropic rejected the API key. Check ANTHROPIC_API_KEY in .env.") from e
@@ -194,13 +365,29 @@ def call_claude(prompt: str) -> tuple[str, bool]:
     except anthropic.APIConnectionError as e:
         raise RuntimeError("Could not reach the Anthropic API. Check your connection.") from e
 
+
+def _text_of(response) -> str:
+    return "".join(b.text for b in response.content if b.type == "text").strip()
+
+
+def call_claude(prompt: str) -> tuple[str, bool]:
+    """Plain-text answer (the fallback). Return (answer text, declined)."""
+    response = _create(TEXT_SYSTEM_PROMPT, prompt)
     if response.stop_reason == "refusal":
         return DECLINED, True
-    text = "".join(b.text for b in response.content if b.type == "text").strip()
     if response.stop_reason == "max_tokens":
         log.warning("Answer was cut off at max_tokens.")
-    return text, False
+    return _text_of(response), False
 
+
+def call_claude_structured(prompt: str) -> tuple[str, str]:
+    """JSON answer constrained to ANSWER_SCHEMA. Return (raw JSON text, stop_reason)."""
+    response = _create(STRUCTURED_SYSTEM_PROMPT, prompt,
+                       output_config={"format": {"type": "json_schema", "schema": ANSWER_SCHEMA}})
+    return _text_of(response), response.stop_reason
+
+
+# ---------- main entry point ----------
 
 def answer(question: str, date_from=None, date_to=None) -> dict:
     now = datetime.now(UTC)
@@ -211,7 +398,8 @@ def answer(question: str, date_from=None, date_to=None) -> dict:
     moves = daily_moves(load_prices(), start, end)
     gaps, per_day = coverage_gaps(moves, start, end)
     result = {"answer": "", "citations": [], "articles": articles, "price_moves": moves,
-              "coverage_gaps": gaps, "warnings": [], "model": None, "declined": False}
+              "coverage_gaps": gaps, "warnings": [], "adjustments": [], "model": None,
+              "declined": False, "structured": None, "biggest_down_day": biggest_down_day(moves)}
 
     top_sim = max((a["raw_sim"] for a in articles), default=0.0)
     if top_sim < MIN_RAW_SIM:
@@ -219,20 +407,41 @@ def answer(question: str, date_from=None, date_to=None) -> dict:
         return result
 
     prompt = build_prompt(question, articles, moves, gaps, per_day, start, end)
-    text, declined = call_claude(prompt)
     result["model"] = MODEL
-    if declined:
-        result["answer"], result["declined"] = text, True
-        return result
 
-    # Guarantee the coverage-gap notice even if the model left it out.
+    structured = None
+    for attempt in range(1, STRUCTURED_ATTEMPTS + 1):
+        raw, stop = call_claude_structured(prompt)
+        if stop == "refusal":
+            result["answer"], result["declined"] = DECLINED, True
+            return result
+        try:
+            if stop == "max_tokens":
+                raise StructuredError("answer was cut off at max_tokens")
+            structured, result["adjustments"] = parse_structured(raw, moves, gaps, start, end)
+            break
+        except StructuredError as e:
+            log.warning("Structured answer, attempt %d of %d: %s", attempt, STRUCTURED_ATTEMPTS, e)
+
+    if structured is not None:
+        text = render_text(structured)
+    else:
+        result["warnings"].append(FALLBACK_WARNING)
+        text, declined = call_claude(prompt)
+        if declined:
+            result["answer"], result["declined"] = text, True
+            return result
+
+    # Guarantee the coverage-gap notice even if the model left it out (plain-text path;
+    # structured answers already have an entry for every gap day).
     missing_days = [g["date"] for g in gaps if g["date"] not in text]
     if missing_days:
         note = "; ".join(f"{g['coin']} {g['change_pct']:+.1f}% on {g['date']}"
                          for g in gaps if g["date"] in missing_days)
         text += f"\n\nCoverage note: no articles are available for these big price moves: {note}."
 
-    banned = find_banned_phrases(text)
+    checked = text + "\n" + "\n".join(d["note"] for d in structured["days"]) if structured else text
+    banned = find_banned_phrases(checked)
     if banned:
         msg = f"Answer uses causal wording: {', '.join(banned)}"
         log.warning(msg)
@@ -243,9 +452,14 @@ def answer(question: str, date_from=None, date_to=None) -> dict:
         msg = f"Answer cites sources that do not exist: {bad}"
         log.warning(msg)
         result["warnings"].append(msg)
+    if structured is not None:  # chips under each day show only real sources
+        valid = {c["n"] for c in citations}
+        for d in structured["days"]:
+            d["citations"] = [n for n in d["citations"] if n in valid]
 
     result["answer"] = text
     result["citations"] = citations
+    result["structured"] = structured
     return result
 
 
