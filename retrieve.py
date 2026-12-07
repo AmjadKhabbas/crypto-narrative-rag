@@ -54,6 +54,8 @@ def _load_json(index_path: Path, embeddings_path: Path):
     if not index_path.exists():
         raise SystemExit(f"No index at {index_path}.")
     docs = json.loads(index_path.read_text(encoding="utf-8"))["documents"]
+    for d in docs:  # the JSON snapshot predates coin tags
+        d.setdefault("coins", store.coins_mentioned(d["text"]))
     return docs, np.load(embeddings_path)
 
 
@@ -119,17 +121,20 @@ def rrf_fuse(*score_lists: np.ndarray, k: int = RRF_K) -> np.ndarray:
     return sum(1 / (k + _ranks(np.asarray(s))) for s in score_lists)
 
 
-def filter_by_date(docs: list[dict], start: datetime | None, end: datetime | None) -> list[int]:
-    """Indices of docs published within [start, end]; None means unbounded."""
+def filter_by_date(docs: list[dict], start: datetime | None, end: datetime | None,
+                   coin: str | None = None) -> list[int]:
+    """Indices of docs published within [start, end] (None means unbounded), and if a
+    coin is given, only articles that mention it."""
     return [
         i for i, d in enumerate(docs)
         if (start is None or d["published_dt"] >= start)
         and (end is None or d["published_dt"] <= end)
+        and (coin is None or coin in d.get("coins", ()))
     ]
 
 
 def retrieve(
-    query: str, k: int = 6, date_from=None, date_to=None, method: str = "rrf"
+    query: str, k: int = 6, date_from=None, date_to=None, method: str = "rrf", coin: str | None = None
 ) -> list[dict]:
     if method not in METHODS:
         raise ValueError(f"method must be one of {METHODS}, not {method!r}")
@@ -138,7 +143,7 @@ def retrieve(
     end = _to_datetime(date_to, end_of_day=True)
 
     # 1. Date filter first, so normalization and ranking only see eligible articles.
-    keep = filter_by_date(docs, start, end)
+    keep = filter_by_date(docs, start, end, coin)
     if not keep:
         return []
 

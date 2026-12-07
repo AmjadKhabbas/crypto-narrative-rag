@@ -26,12 +26,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextvars
 import json
 import logging
 import os
 import re
 import sys
 from collections import Counter
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -355,19 +357,47 @@ STRUCTURED_ATTEMPTS = 2
 FALLBACK_WARNING = "Structured answer unavailable (invalid JSON twice); showing a plain-text answer."
 
 
-def _create(system: str, prompt: str, **extra):
+# ---------- usage and cost ----------
+
+# USD per million tokens (claude-sonnet-5-5; 5-minute cache writes are 1.25x input).
+PRICE_PER_MTOK = {"input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50}
+_usage: contextvars.ContextVar[list | None] = contextvars.ContextVar("usage", default=None)
+
+
+@contextmanager
+def track_usage():
+    """Collect the token usage of every Claude call made inside the block."""
+    calls: list[dict] = []
+    token = _usage.set(calls)
+    try:
+        yield calls
+    finally:
+        _usage.reset(token)
+
+
+def record_usage(response, stage: str) -> None:
+    calls, u = _usage.get(), getattr(response, "usage", None)
+    if calls is None or u is None:
+        return
+    calls.append({"stage": stage, "input": u.input_tokens or 0, "output": u.output_tokens or 0,
+                  "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
+                  "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0})
+
+
+def usage_summary(calls: list[dict]) -> dict:
+    totals = {k: sum(c[k] for c in calls) for k in PRICE_PER_MTOK}
+    cost = sum(totals[k] * PRICE_PER_MTOK[k] for k in PRICE_PER_MTOK) / 1_000_000
+    return {"calls": len(calls), **{f"{k}_tokens": v for k, v in totals.items()}, "cost_usd": round(cost, 5)}
+
+
+def messages_create(**kwargs):
+    """client.messages.create with the model set and API errors turned into RuntimeError."""
     load_dotenv()
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise RuntimeError("ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key.")
     client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
     try:
-        return client.messages.create(
-            model=MODEL,
-            max_tokens=16000,
-            system=system,
-            messages=[{"role": "user", "content": prompt}],
-            **extra,
-        )
+        return client.messages.create(model=MODEL, **kwargs)
     except anthropic.AuthenticationError as e:
         raise RuntimeError("Anthropic rejected the API key. Check ANTHROPIC_API_KEY in .env.") from e
     except anthropic.RateLimitError as e:
@@ -376,6 +406,13 @@ def _create(system: str, prompt: str, **extra):
         raise RuntimeError(f"Anthropic API error {e.status_code}: {e.message}") from e
     except anthropic.APIConnectionError as e:
         raise RuntimeError("Could not reach the Anthropic API. Check your connection.") from e
+
+
+def _create(system: str, prompt: str, **extra):
+    response = messages_create(max_tokens=16000, system=system,
+                               messages=[{"role": "user", "content": prompt}], **extra)
+    record_usage(response, "answer")
+    return response
 
 
 def _text_of(response) -> str:
@@ -402,12 +439,23 @@ def call_claude_structured(prompt: str) -> tuple[str, str]:
 # ---------- main entry point ----------
 
 def answer(question: str, date_from=None, date_to=None) -> dict:
+    """The direct path: one search over the range, then compose(). The agent
+    (agent.py) gathers evidence with tools instead and calls compose() too."""
     now = datetime.now(UTC)
     end = _to_datetime(date_to, end_of_day=True) or now
     start = _to_datetime(date_from, end_of_day=False) or (end - timedelta(days=DEFAULT_DAYS))
 
-    articles = retrieve(question, k=TOP_K, date_from=start, date_to=end)
-    moves = daily_moves(load_prices(), start, end)
+    with track_usage() as calls:
+        articles = retrieve(question, k=TOP_K, date_from=start, date_to=end)
+        moves = daily_moves(load_prices(), start, end)
+        result = compose(question, articles, moves, start, end)
+    result["usage"] = usage_summary(calls)
+    return result
+
+
+def compose(question: str, articles: list[dict], moves: list[dict], start: datetime, end: datetime) -> dict:
+    """Write and check the answer from the given evidence: the no-coverage cutoff,
+    structured JSON (retry, then plain text), CoinGecko %, causal words, citations."""
     gaps, per_day = coverage_gaps(moves, start, end)
     result = {"answer": "", "citations": [], "articles": articles, "price_moves": moves,
               "coverage_gaps": gaps, "warnings": [], "adjustments": [], "model": None,

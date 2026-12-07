@@ -11,13 +11,16 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+import agent as agent_mod
 import answer as answer_mod
 import retrieve
 import store
+import tools as tools_mod
 from index import MODEL_NAME
 
 # Daily % move for the day that starts N days ago (move from that day's 00:00 to the next).
@@ -52,6 +55,11 @@ class FakeEnv:
     text_reply: tuple[str, bool] = ("BTC fell over the same days as reports of ETF outflows [1].", False)
     structured_calls: int = 0
     text_calls: int = 0
+    # Research turns for the agent: each item is a list of (tool name, input) calls,
+    # "refuse", or [] for "done". When it runs out, Claude stops calling tools.
+    research_script: list = field(default_factory=list)
+    research_calls: int = 0
+    research_messages: list = field(default_factory=list)
 
     def day(self, ago: int) -> str:
         return (self.today - timedelta(days=ago)).isoformat()
@@ -84,6 +92,39 @@ class FakeEnv:
 
     def reply(self, data: dict | str, stop: str = "end_turn") -> tuple[str, str]:
         return (data if isinstance(data, str) else json.dumps(data), stop)
+
+
+def research_response(turn, call_no: int):
+    """A fake Messages API response for one research turn."""
+    usage = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=0,
+                            cache_creation_input_tokens=0)
+    if turn == "refuse":
+        return SimpleNamespace(stop_reason="refusal", content=[], usage=usage)
+    content = [SimpleNamespace(type="tool_use", id=f"tu_{call_no}_{i}", name=name, input=args)
+               for i, (name, args) in enumerate(turn)]
+    if not content:
+        content = [SimpleNamespace(type="text", text="Done.")]
+    return SimpleNamespace(stop_reason="tool_use" if turn else "end_turn", content=content, usage=usage)
+
+
+def fake_search(docs: list[dict]):
+    """retrieve() over the fake docs: honours dates and coin, ranks by shared words."""
+    def search(query, k=6, date_from=None, date_to=None, coin=None, method="rrf"):
+        start = retrieve._to_datetime(date_from, end_of_day=False)
+        end = retrieve._to_datetime(date_to, end_of_day=True)
+        words = set(query.lower().split())
+        hits = []
+        for d in docs:
+            if (start and d["published_dt"] < start) or (end and d["published_dt"] > end):
+                continue
+            if coin and coin not in store.coins_mentioned(d["text"]):
+                continue
+            overlap = len(words & set(d["text"].lower().replace(".", "").split()))
+            hits.append({"title": d["title"], "source": d["source"], "url": d["url"], "date": d["published"],
+                         "text": d["text"], "raw_sim": round(0.35 + 0.1 * overlap, 3),
+                         "score": round(0.02 + 0.01 * overlap, 4)})
+        return sorted(hits, key=lambda h: -h["score"])[:k]
+    return search
 
 
 def use_temp_db(tmp_path, monkeypatch) -> None:
@@ -141,7 +182,17 @@ def fake_env(tmp_path, monkeypatch) -> FakeEnv:
         env.text_calls += 1
         return env.text_reply
 
+    def fake_research(system, messages):
+        env.research_calls += 1
+        env.research_messages.append(list(messages))
+        turn = env.research_script.pop(0) if env.research_script else []
+        response = research_response(turn, env.research_calls)
+        answer_mod.record_usage(response, "research")
+        return response
+
     monkeypatch.setattr(answer_mod, "retrieve", fake_retrieve)
+    monkeypatch.setattr(tools_mod, "retrieve", fake_search(docs))
+    monkeypatch.setattr(agent_mod, "call_research", fake_research)
     monkeypatch.setattr(answer_mod, "call_claude_structured", fake_structured)
     monkeypatch.setattr(answer_mod, "call_claude", fake_text)
     return env
