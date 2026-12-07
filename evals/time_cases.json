@@ -1,0 +1,22 @@
+[
+  {"text": "What happened to bitcoin today?", "today": "2026-12-07", "start": "2026-12-07", "end": "2026-12-07"},
+  {"text": "What was reported yesterday?", "today": "2026-12-07", "start": "2026-12-06", "end": "2026-12-06"},
+  {"text": "What's driving crypto this week?", "today": "2026-12-07", "start": "2026-12-07", "end": "2026-12-07", "label": "Dec 7 (week so far: 1 day)"},
+  {"text": "What's driving crypto this week?", "today": "2026-12-08", "start": "2026-12-07", "end": "2026-12-08", "label": "Dec 7 – Dec 8 (week so far: 2 days)"},
+  {"text": "What's driving crypto this week?", "today": "2026-12-10", "start": "2026-12-07", "end": "2026-12-10", "label": "Dec 7 – Dec 10 (this week)"},
+  {"text": "Why did ether fall last week?", "today": "2026-12-07", "start": "2026-11-30", "end": "2026-12-06", "label": "Nov 30 – Dec 6 (last week)"},
+  {"text": "Summarize the past week in crypto", "today": "2026-12-07", "start": "2026-12-01", "end": "2026-12-07"},
+  {"text": "Any ETF news over the last 3 days?", "today": "2026-12-07", "start": "2026-12-05", "end": "2026-12-07"},
+  {"text": "Bitcoin moves in the past two weeks", "today": "2026-12-07", "start": "2026-11-24", "end": "2026-12-07"},
+  {"text": "How did BTC do last month?", "today": "2026-12-07", "start": "2026-11-01", "end": "2026-11-30"},
+  {"text": "What has happened this month?", "today": "2026-12-07", "start": "2026-12-01", "end": "2026-12-07"},
+  {"text": "How did ether trade in November?", "today": "2026-12-07", "start": "2026-11-01", "end": "2026-11-30"},
+  {"text": "What was reported on December 4?", "today": "2026-12-07", "start": "2026-12-04", "end": "2026-12-04"},
+  {"text": "What happened on Dec 25?", "today": "2026-12-07", "start": "2025-12-25", "end": "2025-12-25"},
+  {"text": "What did the news say 3 days ago?", "today": "2026-12-07", "start": "2026-12-04", "end": "2026-12-04"},
+  {"text": "What happened last Friday?", "today": "2026-12-07", "start": "2026-12-04", "end": "2026-12-04"},
+  {"text": "Trump Media news since December 3", "today": "2026-12-07", "start": "2026-12-03", "end": "2026-12-07"},
+  {"text": "Coverage between Dec 2 and Dec 4", "today": "2026-12-07", "start": "2026-12-02", "end": "2026-12-04"},
+  {"text": "How did bitcoin perform in Q3?", "today": "2026-12-07", "start": "2026-07-01", "end": "2026-09-30"},
+  {"text": "What's the AI connection to the selloff?", "today": "2026-12-07", "start": null, "end": null}
+]
