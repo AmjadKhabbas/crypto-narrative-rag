@@ -1,0 +1,181 @@
+/* Styles injected by app.py.
+   Colours that must differ between light and dark mode are mixed from
+   currentColor (the theme's text colour), so one rule works in both. */
+
+:root {
+  --accent: #3b5bdb;
+  --btc: #f47230;
+  --eth: #2f86e8;
+  --up: #0a8f2a;
+  --down: #d93636;
+  --amber: #d99a00;
+  --line: color-mix(in srgb, currentColor 13%, transparent);
+  --tint: color-mix(in srgb, currentColor 3.5%, transparent);
+  --muted: color-mix(in srgb, currentColor 62%, transparent);
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+/* ---------- page ---------- */
+
+.block-container {
+  max-width: 1100px;
+  padding-top: 2.2rem;
+  padding-bottom: 4rem;
+}
+[data-testid="stHeader"] { background: transparent; }
+h1, h2, h3 { letter-spacing: -0.015em; }
+
+/* ---------- header ---------- */
+
+.cnr-brand { display: flex; align-items: center; gap: .6rem; }
+.cnr-logo {
+  width: 30px; height: 30px; border-radius: 8px; flex: none;
+  background: linear-gradient(135deg, var(--btc) 0 50%, var(--eth) 50% 100%);
+}
+.cnr-title { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; margin: 0; line-height: 1.2; }
+.cnr-tagline { color: var(--muted); margin: .3rem 0 .45rem; font-size: .95rem; }
+.cnr-fresh { font-size: .82rem; color: var(--muted); display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+.cnr-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--up); display: inline-block; }
+.cnr-dot.stale { background: var(--amber); }
+
+/* ---------- tabs ---------- */
+
+[data-baseweb="tab-list"] { gap: 1.25rem; }
+[data-baseweb="tab"] p { font-weight: 600; font-size: .95rem; }
+
+/* ---------- cards (keyed st.container) ---------- */
+
+.st-key-ask_card, .st-key-answer_card, .st-key-notice_card,
+.st-key-chart_card, .st-key-market_chart_card, .st-key-moves_card, .st-key-sources_card {
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1.1rem 1.35rem 1.2rem;
+}
+.st-key-answer_card { padding: 1.35rem 1.6rem 1.4rem; }
+.st-key-answer_card p, .st-key-answer_card li { line-height: 1.65; }
+.st-key-notice_card { border-style: dashed; }
+
+.cnr-label {
+  font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); margin: 0 0 .5rem;
+}
+
+/* [n] markers inside the answer text */
+.st-key-answer_card a[href^="http"] {
+  font-size: .78em; font-weight: 600; text-decoration: none;
+  padding: 0 .15em; border-radius: 4px; vertical-align: .12em;
+}
+.st-key-answer_card a[href^="http"]:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* ---------- citation chips ---------- */
+
+.cnr-chips { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .25rem; }
+.cnr-chip {
+  display: inline-flex; align-items: center; gap: .45rem;
+  padding: .22rem .7rem .22rem .25rem; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: inherit !important; text-decoration: none !important;
+  font-size: .8rem; line-height: 1.3; max-width: 100%;
+  transition: background .15s, border-color .15s;
+}
+.cnr-chip:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); }
+.cnr-chip b {
+  background: var(--accent); color: #fff; border-radius: 999px;
+  min-width: 1.35rem; height: 1.35rem; display: inline-grid; place-items: center;
+  font-size: .72rem; font-weight: 600;
+}
+.cnr-chip span { white-space: nowrap; }
+.cnr-chip .date { color: var(--muted); }
+
+/* ---------- slim notice bars ---------- */
+
+.cnr-bar {
+  display: flex; gap: .6rem; align-items: flex-start;
+  padding: .55rem .85rem; border-radius: 10px; font-size: .88rem; margin: 0 0 .6rem;
+  border: 1px solid var(--line);
+}
+.cnr-bar .icon { font-weight: 700; flex: none; }
+.cnr-bar.warn { background: color-mix(in srgb, var(--amber) 13%, transparent); border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+.cnr-bar.info { background: color-mix(in srgb, var(--eth) 10%, transparent); border-color: color-mix(in srgb, var(--eth) 35%, transparent); }
+.cnr-bar.muted { background: var(--tint); color: var(--muted); }
+
+/* ---------- price cards ---------- */
+
+.cnr-prices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; margin-bottom: .9rem; }
+.cnr-price {
+  background: var(--tint); border: 1px solid var(--line); border-radius: 14px;
+  padding: .95rem 1.15rem; display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem;
+}
+.cnr-coin { display: flex; align-items: center; gap: .45rem; font-weight: 600; font-size: .85rem; }
+.cnr-swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.cnr-big { font-size: 1.55rem; font-weight: 650; letter-spacing: -0.02em; margin: .2rem 0 .1rem; font-variant-numeric: tabular-nums; }
+.cnr-sub { font-size: .8rem; color: var(--muted); }
+.cnr-spark { flex: none; }
+
+.up { color: var(--up); font-weight: 600; }
+.down { color: var(--down); font-weight: 600; }
+
+/* ---------- daily moves table ---------- */
+
+.cnr-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.cnr-table th {
+  text-align: left; font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); padding: .35rem .5rem; border-bottom: 1px solid var(--line);
+}
+.cnr-table td { padding: .5rem; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.cnr-table tr:last-child td { border-bottom: none; }
+.cnr-table td.num, .cnr-table th.num { text-align: right; font-family: var(--mono); font-size: .82rem; }
+.cnr-tag {
+  font-size: .7rem; font-weight: 600; padding: .1rem .45rem; border-radius: 999px; margin-left: .4rem;
+  background: color-mix(in srgb, var(--amber) 16%, transparent); white-space: nowrap;
+}
+.cnr-tag.plain { background: var(--tint); border: 1px solid var(--line); font-weight: 500; }
+
+/* ---------- source list ---------- */
+
+.cnr-src-head, .cnr-src {
+  display: grid; grid-template-columns: 2rem minmax(0, 1fr) 11rem; gap: .9rem; align-items: center;
+}
+.cnr-src-head {
+  font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  padding: 0 .25rem .45rem; border-bottom: 1px solid var(--line);
+}
+.cnr-src-head span[title] { cursor: help; border-bottom: 1px dotted var(--muted); }
+.cnr-src { padding: .7rem .25rem; border-bottom: 1px solid var(--line); }
+.cnr-src:last-child { border-bottom: none; }
+.cnr-rank { font-family: var(--mono); color: var(--muted); font-size: .85rem; }
+.cnr-src a { color: inherit !important; text-decoration: none; font-weight: 550; line-height: 1.4; }
+.cnr-src a:hover { text-decoration: underline; }
+.cnr-meta { font-size: .8rem; color: var(--muted); margin-top: .15rem; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.cnr-cited {
+  font-size: .7rem; font-weight: 600; padding: .05rem .45rem; border-radius: 999px;
+  background: var(--accent); color: #fff;
+}
+.cnr-score { display: flex; flex-direction: column; gap: .2rem; }
+.cnr-meter { display: flex; align-items: center; gap: .5rem; font-family: var(--mono); font-size: .8rem; }
+.cnr-track { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.cnr-fill { height: 100%; border-radius: 3px; background: color-mix(in srgb, currentColor 55%, transparent); }
+.cnr-rrf { font-family: var(--mono); font-size: .72rem; color: var(--muted); }
+
+/* ---------- empty state ---------- */
+
+.cnr-empty { color: var(--muted); font-size: .9rem; margin: .3rem 0 .6rem; }
+
+.cnr-foot { color: var(--muted); font-size: .78rem; margin-top: 2.2rem; text-align: center; }
+
+/* ---------- narrow windows ---------- */
+
+@media (max-width: 640px) {
+  .block-container { padding-left: 1rem; padding-right: 1rem; padding-top: 1.4rem; }
+  .cnr-prices { grid-template-columns: 1fr; }
+  .st-key-answer_card, .st-key-ask_card, .st-key-chart_card, .st-key-market_chart_card,
+  .st-key-moves_card, .st-key-sources_card, .st-key-notice_card { padding: .9rem 1rem; }
+  .cnr-src-head { display: none; }
+  .cnr-src { grid-template-columns: 1.6rem minmax(0, 1fr); row-gap: .45rem; }
+  .cnr-score { grid-column: 2; }
+  .cnr-chip span.src { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
+  .cnr-table th, .cnr-table td { padding: .45rem .3rem; }
+  .cnr-tag { display: inline-block; margin: .2rem 0 0; }
+}

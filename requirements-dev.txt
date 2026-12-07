@@ -1,5 +1,5 @@
-# Minimal set for CI: lint + unit tests. The tests never load the embedding
-# model, so sentence-transformers (and PyTorch) and the Streamlit UI are left out.
+# Minimal set for CI: lint + unit tests + a Streamlit smoke test. The tests never
+# load the embedding model, so sentence-transformers (and PyTorch) is left out.
 # For the full app, install requirements.txt instead.
 numpy==2.4.6
 rank-bm25==0.2.2
@@ -7,5 +7,8 @@ anthropic==2.17.0
 feedparser==6.0.14
 requests==2.34.2
 python-dotenv==1.2.4
+streamlit==1.68.0
+pandas==3.1.2
+plotly==7.2.0
 pytest==9.2.0
 ruff==0.17.6

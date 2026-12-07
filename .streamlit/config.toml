@@ -6,3 +6,32 @@ headless = true
 
 [browser]
 gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+# Light and dark themes: Streamlit follows the system setting, and the
+# app menu (top right, "Settings") can switch between them.
+[theme]
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap, monospace"
+baseFontSize = 15
+baseRadius = "10px"
+buttonRadius = "10px"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#3B5BDB"
+backgroundColor = "#F7F7F5"
+secondaryBackgroundColor = "#EFEFEA"
+textColor = "#191919"
+borderColor = "#E6E6E1"
+linkColor = "#3B5BDB"
+
+[theme.dark]
+primaryColor = "#7C93F0"
+backgroundColor = "#121212"
+secondaryBackgroundColor = "#1C1C1C"
+textColor = "#EFEFEF"
+borderColor = "#2A2A2A"
+linkColor = "#7C93F0"
