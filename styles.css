@@ -133,6 +133,16 @@ h1, h2, h3, .cnr-title, .cnr-headline, .cnr-day-date, .cnr-checks-title {
 }
 .cnr-headline .up, .cnr-headline .down { font-weight: 700; white-space: nowrap; }
 .cnr-lede { color: var(--muted); font-size: 1rem; margin: 0; }
+.cnr-range {
+  display: inline-flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+  margin: .1rem 0 .55rem; padding: .28rem .7rem .28rem .3rem; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: .88rem; font-weight: 500;
+}
+.cnr-range span {
+  background: var(--accent); color: #fff; border-radius: 999px; padding: .08rem .55rem;
+  font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+}
 
 /* ---------- Ask tab: answer text and day timeline ---------- */
 
@@ -205,6 +215,24 @@ h1, h2, h3, .cnr-title, .cnr-headline, .cnr-day-date, .cnr-checks-title {
 .cnr-checks b { display: block; color: #fff; font-weight: 600; margin-bottom: .05rem; }
 .cnr-checks span { color: rgba(233,236,241,.74); }
 .cnr-fixes { margin: .3rem 0 0; padding-left: 1rem; font-size: .8rem; color: rgba(233,236,241,.66); }
+/* agent steps, in the same dark panel */
+.cnr-steps-title { margin-top: 1.1rem; padding-top: .9rem; border-top: 1px solid rgba(255,255,255,.12); }
+.cnr-checks-title:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+.cnr-steps-title small { font-family: var(--body, inherit); font-weight: 500; font-size: .78rem;
+  color: rgba(233,236,241,.6); margin-left: .35rem; letter-spacing: 0; }
+.cnr-steps { list-style: none; margin: 0; padding: 0; counter-reset: none; }
+.cnr-steps > li { display: flex; gap: .6rem; padding: .42rem 0; font-size: .86rem; line-height: 1.4; }
+.cnr-steps .num {
+  flex: none; width: 1.35rem; height: 1.35rem; border-radius: 50%; display: grid; place-items: center;
+  font-size: .72rem; font-weight: 700; background: rgba(124,147,240,.24); color: #A9B9F7;
+}
+.cnr-steps li.err .num { background: rgba(217,154,0,.24); color: #F2C14A; }
+.cnr-steps li.auto .num { background: rgba(255,255,255,.1); color: rgba(233,236,241,.7); }
+.cnr-steps code {
+  display: block; color: #fff; background: none; padding: 0; font-size: .8rem; word-break: break-word;
+}
+.cnr-steps span { color: rgba(233,236,241,.74); }
+.cnr-steps-meta { margin: .4rem 0 0; font-size: .78rem; color: rgba(233,236,241,.55); }
 .st-key-checks_card button { padding-left: 0; }
 .st-key-checks_card button p { color: #A9B9F7 !important; font-weight: 600; }
 .st-key-checks_card button:hover p { color: #fff !important; }

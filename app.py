@@ -7,8 +7,10 @@ retrieve.py and answer.py. Styles are in styles.css and .streamlit/config.toml.
 from __future__ import annotations
 
 import html
+import logging
 import re
 import textwrap
+import time as clock
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from pathlib import Path
@@ -19,6 +21,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from agent import run_agent
 from answer import (
     FALLBACK_WARNING,
     MIN_RAW_SIM,
@@ -44,7 +47,7 @@ BUBBLE_LINE = "rgba(128,128,128,0.7)"
 DEFAULT_DAYS = 7
 STALE_AFTER = timedelta(days=2)
 EXAMPLES = [
-    "What's driving crypto this week?",
+    "What's driving crypto over the past week?",
     "What's the AI connection to the crypto selloff?",
     "What happened with Trump Media's bitcoin?",
 ]
@@ -83,12 +86,18 @@ def bounds(start: date, end: date) -> tuple[datetime, datetime]:
     return datetime.combine(start, time.min, UTC), datetime.combine(end, time.max, UTC)
 
 
+AGENT_FALLBACK = "Agent failed; answered with a single search instead."
+
+
 # ---------- data for the page ----------
 
 def price_frame(start: date, end: date) -> pd.DataFrame:
     rows = []
+    close_day = (end + timedelta(days=1)).isoformat()
     for coin, points in load_prices()["coins"].items():
-        points = [p for p in points if start <= date.fromisoformat(p["date"]) <= end]
+        # Day D runs from D 00:00 to D+1 00:00, so include the close of the range's last day.
+        points = [p for p in points if start <= date.fromisoformat(p["date"]) <= end
+                  or (p["date"] == close_day and p["time"][11:16] == "00:00")]
         if not points:
             continue
         base = points[0]["price_usd"]
@@ -306,8 +315,9 @@ def range_moves(start: date, end: date) -> list[dict]:
     return daily_moves(load_prices(), lo, hi)
 
 
-def hero(prices: pd.DataFrame, start: date, end: date, n_articles: int, is_default: bool) -> None:
-    scope = "This week" if is_default else "Selected range"
+def hero(prices: pd.DataFrame, start: date, end: date, n_articles: int, is_default: bool,
+         range_label: str | None = None) -> None:
+    scope = "Answer range" if range_label else ("This week" if is_default else "Selected range")
     eyebrow = f"{scope} · {day_label(start)} – {day_label(end)} · {n_articles} articles"
     parts = []
     for coin, name in (("BTC", "Bitcoin"), ("ETH", "Ether")):
@@ -319,7 +329,8 @@ def hero(prices: pd.DataFrame, start: date, end: date, n_articles: int, is_defau
     headline = " ".join(parts) or "No price data for this range."
     st.html(f'<div class="cnr-hero"><p class="cnr-eyebrow">{esc(eyebrow)}</p>'
             f'<p class="cnr-headline">{headline}</p>'
-            '<p class="cnr-lede">What the news reported each day. Timing is shown, not proven cause.</p>'
+            + (f'<p class="cnr-range"><span>Range</span>{esc(range_label)}</p>' if range_label else "")
+            + '<p class="cnr-lede">What the news reported each day. Timing is shown, not proven cause.</p>'
             "</div>")
 
 
@@ -491,6 +502,40 @@ def check_rows(result: dict) -> str:
             '<ul class="cnr-checks">' + "".join(rows) + "</ul>")
 
 
+def short_args(args: dict) -> str:
+    parts = []
+    for k, v in args.items():
+        v = str(v)
+        parts.append(esc(f'"{v[:40]}…"' if len(v) > 40 else (f'"{v}"' if k in ("text", "query", "description")
+                                                              else v)))
+    return ", ".join(parts)
+
+
+def agent_steps(result: dict) -> str:
+    info = result.get("agent")
+    if not info:
+        return ""
+    items = []
+    for s in info["steps"]:
+        state = "auto" if s["auto"] else ("ok" if s["ok"] else "err")
+        who = "added by the app" if s["auto"] else ""
+        items.append(f'<li class="{state}"><span class="num">{s["n"]}</span><div>'
+                     f'<code>{esc(s["tool"])}({short_args(s["input"])})</code>'
+                     f'<span>→ {esc(s["summary"])}{" · " + who if who else ""}</span></div></li>')
+    cap = f'{info["tool_calls"]} of {info["max_tool_calls"]} tool calls'
+    if info["refused_calls"]:
+        cap += f', {info["refused_calls"]} refused at the cap'
+    usage = result.get("usage") or {}
+    meta = []
+    if usage.get("calls"):
+        meta.append(f'{usage["calls"]} Claude calls · ${usage["cost_usd"]:.3f}')
+    if result.get("seconds") is not None:
+        meta.append(f'{result["seconds"]:.1f}s')
+    return (f'<p class="cnr-checks-title cnr-steps-title">Agent steps <small>{esc(cap)}</small></p>'
+            f'<ol class="cnr-steps">{"".join(items)}</ol>'
+            + (f'<p class="cnr-steps-meta">{esc(" · ".join(meta))}</p>' if meta else ""))
+
+
 def day_button_label(day: str, days_by_date: dict[str, dict]) -> str:
     pct = days_by_date[day]["btc_pct"]
     move = "" if pct is None else f"  {'▲' if pct >= 0 else '▼'}{abs(pct):.1f}%"
@@ -500,15 +545,34 @@ def day_button_label(day: str, days_by_date: dict[str, dict]) -> str:
 # ---------- callbacks ----------
 
 def ask(question: str, start: date, end: date) -> None:
-    with st.spinner("Searching articles and asking Claude…"):
+    with st.spinner("Researching with tools and asking Claude…"):
+        started = clock.perf_counter()
         try:
-            st.session_state["result"] = answer(question, start.isoformat(), end.isoformat())
+            try:
+                result = run_agent(question, start, end)
+            except RuntimeError:
+                raise  # API problems (key, rate limit, network): show them
+            except Exception:  # a bug in the agent: answer the direct way instead
+                logging.getLogger("app").exception("Agent failed; using the direct path")
+                result = answer(question, start.isoformat(), end.isoformat())
+                result["warnings"].append(AGENT_FALLBACK)
+            result["seconds"] = clock.perf_counter() - started
+            window = result.get("window")
+            st.session_state["result"] = result
             st.session_state["asked"] = question
-            st.session_state["range"] = (start, end)
+            st.session_state["range"] = (
+                (date.fromisoformat(window["start"]), date.fromisoformat(window["end"])) if window
+                else (start, end))
+            st.session_state["picker_at_ask"] = (start, end)
             st.session_state["answer_id"] = st.session_state.get("answer_id", 0) + 1
         except Exception as e:  # show any failure (missing key, network) in the page
             st.session_state.pop("result", None)
             st.error(str(e))
+
+
+def request_ask() -> None:
+    if st.session_state.get("question", "").strip():
+        st.session_state["run_example"] = True
 
 
 def use_example(q: str) -> None:
@@ -552,19 +616,21 @@ tab_ask, tab_market, tab_sources = st.tabs(["Ask", "Market", "Sources"], key="ma
 # ---- Ask ----
 if tab_ask.open:
     with tab_ask:
-        in_range = article_frame(start, end, [])
-        hero(price_frame(start, end), start, end, len(in_range), (start, end) == default_range)
+        # Ask first, so the hero and chart can show the range the answer resolved.
+        if st.session_state.pop("run_example", False):
+            ask(st.session_state["question"], start, end)
+        result = st.session_state.get("result")
+        h_start, h_end = st.session_state["range"] if result else (start, end)
+        window = result.get("window") if result else None
+        hero(price_frame(h_start, h_end), h_start, h_end, len(article_frame(h_start, h_end, [])),
+             (h_start, h_end) == default_range, window["label"] if window else None)
 
         with st.container(key="ask_card"), st.form("ask", border=False):
             q_col, b_col = st.columns([5, 1], vertical_alignment="bottom")
-            question = q_col.text_input("Question", key="question", label_visibility="collapsed",
-                                        placeholder="Ask about the news behind this week's prices")
-            submitted = b_col.form_submit_button("Ask →", type="primary", width="stretch")
+            q_col.text_input("Question", key="question", label_visibility="collapsed",
+                             placeholder="Ask about the news behind this week's prices, e.g. \"last month\"")
+            b_col.form_submit_button("Ask →", type="primary", width="stretch", on_click=request_ask)
 
-        if st.session_state.pop("run_example", False) or (submitted and question.strip()):
-            ask(st.session_state["question"], start, end)
-
-        result = st.session_state.get("result")
         if not result:
             st.html('<p class="cnr-empty">Try one of these:</p>')
             cols = st.columns(len(EXAMPLES))
@@ -573,9 +639,11 @@ if tab_ask.open:
             c_start, c_end = start, end
         else:
             c_start, c_end = st.session_state["range"]
-            if (c_start, c_end) != (start, end):
+            if st.session_state.get("picker_at_ask") != (start, end):
                 notice("muted", "↺", f"This answer covers {day_label(c_start)} – {day_label(c_end)}. "
                                      "Ask again to use the new date range.")
+            if AGENT_FALLBACK in result["warnings"]:
+                notice("warn", "!", "The research agent failed, so this answer used a single search.")
             if FALLBACK_WARNING in result["warnings"]:
                 notice("warn", "!", "Showing a plain-text answer: the structured reply was invalid twice.")
 
@@ -611,9 +679,13 @@ if tab_ask.open:
 
         if result and (result["model"] is None or result.get("declined")):
             # "No relevant coverage" (Claude not called) or a refusal: a quiet card.
-            with st.container(key="notice_card"):
+            left, right = st.columns([1.75, 1], gap="large")
+            with left, st.container(key="notice_card"):
                 st.html('<p class="cnr-label">No answer</p>')
                 st.markdown(result["answer"].replace("$", r"\$"))
+            if result.get("agent"):
+                with right, st.container(key="checks_card"):
+                    st.html(agent_steps(result))
         elif result:
             left, right = st.columns([1.75, 1], gap="large")
             with left:
@@ -631,7 +703,7 @@ if tab_ask.open:
                             st.html('<p class="cnr-label" style="margin-top:.6rem">Sources</p>'
                                     + chips(result["citations"]))
             with right, st.container(key="checks_card"):
-                st.html(check_rows(result))
+                st.html(check_rows(result) + agent_steps(result))
                 st.button("See every retrieved article →", key="to_sources", type="tertiary",
                           on_click=open_sources)
 
