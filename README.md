@@ -22,18 +22,18 @@ flowchart LR
         RSS["RSS feeds<br/>CoinDesk · Cointelegraph · Decrypt"]
         CG["CoinGecko API<br/>BTC · ETH daily"]
     end
-    RSS --> A[("data/articles.json<br/>last 7 days, deduplicated")]
-    CG --> P[("data/prices.json")]
+    RSS --> DB[("data/news.db (SQLite)<br/>articles · prices · embeddings<br/>new rows only, full history")]
+    CG --> DB
 
-    A --> IDX["index.py<br/>one doc per article<br/>MiniLM embeddings + BM25 tokens"]
-    IDX --> I[("data/index.json<br/>data/embeddings.npy")]
+    DB --> IDX["index.py<br/>embeds new articles only<br/>(MiniLM)"]
+    IDX --> DB
 
     Q(["Question + date range"]) --> R
-    I --> R["retrieve.py<br/>date filter → BM25 + vector<br/>→ RRF + recency boost"]
+    DB --> R["retrieve.py<br/>date filter → BM25 + vector<br/>→ RRF + recency boost"]
     R --> GATE{"top raw<br/>similarity ≥ 0.3?"}
     GATE -- no --> NC["'No relevant coverage found'<br/>(Claude not called)"]
     GATE -- yes --> ANS["answer.py<br/>articles + price table + coverage gaps<br/>→ Claude, JSON: intro · days · closing"]
-    P --> ANS
+    DB --> ANS
     ANS --> CHK["Checks: JSON schema (retry, then plain text),<br/>CoinGecko %, causal words, citation numbers,<br/>coverage-gap days"]
     CHK --> UI["app.py (Streamlit)<br/>hero · annotated chart · day timeline<br/>· checks panel · market · sources"]
     NC --> UI
@@ -52,14 +52,21 @@ copy .env.example .env            # macOS/Linux: cp .env.example .env
 # then edit .env and set ANTHROPIC_API_KEY=sk-ant-...
 # (key from console.anthropic.com → API Keys)
 
-python ingest.py                  # fetch news + prices into data/
-python index.py                   # build the search index
+python ingest.py                  # fetch news + prices into data/news.db
+python index.py                   # embed the new articles
 streamlit run app.py              # open http://localhost:8501
 ```
 
-Each RSS feed only lists its latest 25–40 stories, about three days' worth.
-`ingest.py` merges each run with the articles already saved, so run it once a day
-(then `index.py`) to keep a full 7 days.
+Each RSS feed only lists its latest 25–40 stories, about three days' worth, so
+`ingest.py` keeps everything it has seen and only adds what is new: run it twice and
+the second run adds nothing. The first run also backfills daily BTC/ETH prices as far
+as CoinGecko's free tier allows (365 days; a 730-day request is refused with HTTP 401).
+`ingest.py` exits with code 1 if a feed returned nothing or prices could not be
+fetched, after saving whatever did arrive.
+
+Upgrading from the JSON files (`data/articles.json`, `prices.json`, `index.json`,
+`embeddings.npy`)? Run `python migrate_json.py` once. It reuses the stored embeddings
+and is safe to rerun.
 
 Other entry points:
 
@@ -70,14 +77,17 @@ python answer.py "what's the AI connection to the selloff?"
 python evals/run_evals.py                                # evals on evals/fixtures/ (calls Claude)
 python evals/run_evals.py --retrieval-only               # no API calls
 python evals/run_evals.py --type causal_trap             # one question type, printed only
-python evals/run_evals.py --live                         # current data/ instead of the fixtures
+python evals/run_evals.py --live                         # data/news.db instead of the fixtures
+python index.py --rebuild                                # re-embed every article
 ```
 
 ## Running tests
 
 The tests cover deduplication, RRF fusion, date filtering, the answer checks (causal
 words, citation numbers), structured answers (validation, retry, plain-text
-fallback), the frozen eval fixtures, and a Streamlit smoke test that loads `app.py`
+fallback), the frozen eval fixtures, the SQLite store, incremental ingest (fake
+feeds and CoinGecko), the JSON migration (the database must search exactly like the
+old JSON index), and a Streamlit smoke test that loads `app.py`
 and fails on any exception in the page. They make no network or Claude calls and
 don't load the embedding model.
 
@@ -88,6 +98,31 @@ pytest
 ```
 
 CI (`.github/workflows/ci.yml`) runs both on every push and pull request.
+
+## Daily updates and where the data lives
+
+`.github/workflows/ingest.yml` runs every day at 06:17 UTC (and on demand):
+1. downloads `news.db` from the `data-latest` release (or starts a new one),
+2. runs `ingest.py` and `index.py`,
+3. checks the database (integrity, every article embedded, prices present),
+4. uploads it back to the release, keeping the previous copy as `news-prev.db`,
+5. fails the run if a feed returned nothing or a price fetch failed. GitHub then
+   emails whoever last edited the schedule, and the problem shows as an annotation.
+
+A deployed app downloads
+`https://github.com/<owner>/<repo>/releases/download/data-latest/news.db`.
+
+Why a release asset:
+
+| Option | For | Against |
+|---|---|---|
+| **Release asset** (chosen) | Stable public URL, no git history growth, 2 GB per file, touches no branch | No built-in history (one previous copy is kept) |
+| `data` branch, force-pushed | Free, raw-file URL | Git is a poor fit for a binary changing daily; 100 MB limit; raw URLs cached ~5 min |
+| Commit to `main` | Simplest | Repo grows daily, every run triggers CI, noisy history |
+| Actions artifacts | Built in | Expire after 90 days and need a login to download |
+| Hosted DB (Turso, Supabase, S3/R2) | Best for production | Account, secret, maybe cost, more code |
+
+At about 30 articles a day the database grows roughly 15–20 MB a year.
 
 ## Design decisions
 
@@ -227,6 +262,13 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
 
 ## Limitations
 
+- **The published database is public.** The release asset of a public repo can be
+  downloaded by anyone, so it republishes the feeds' summaries alongside links.
+- **Scheduled runs pause after 60 days without repo activity.** GitHub disables
+  schedules in public repos then (uploading a release asset probably doesn't count
+  as activity). It emails a warning first; one click re-enables the workflow.
+- **Price history is one year.** CoinGecko's free tier refuses ranges past 365 days.
+
 - **Summaries, not articles.** Claude only sees about 150 characters per story, so
   answers are only as detailed as the RSS summaries.
 - **The eval set is tied to one data snapshot.** The expected URLs are from
@@ -247,6 +289,14 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
 - **Two coins, daily prices, three English-language outlets.**
 
 ## Next steps
+
+- **Backfill past news with GDELT (researched, not built).** The free DOC 2.0 API can
+  filter by domain (coindesk.com, cointelegraph.com, decrypt.co), returns up to 250
+  articles per query with no paging (so query one day at a time), and its article
+  list only reaches back about 3 months. Results carry URL, title, date and domain,
+  but no summary, so backfilled articles would be headline-only. No official rate
+  limit is published (community tools use about one request per 5 s). Terms: free
+  use with a citation, to be confirmed on GDELT's own site first.
 
 - **Full-text articles:** fetch and extract each article body (respecting robots.txt
   and site terms), then chunk it. That's when chunking starts to matter.

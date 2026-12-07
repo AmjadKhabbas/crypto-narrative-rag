@@ -1,0 +1,98 @@
+name: Daily ingest
+
+# Fetches the day's news and prices into data/news.db and publishes the database as
+# an asset of the "data-latest" release, where the deployed app downloads it:
+#   https://github.com/<owner>/<repo>/releases/download/data-latest/news.db
+# The previous copy is kept as news-prev.db, so a bad run can be rolled back.
+#
+# The run fails (and GitHub emails whoever last edited this schedule) if a feed
+# returned nothing or prices could not be fetched. Whatever did arrive is still saved.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"  # daily, 06:17 UTC (off the hour: top-of-hour runs are often delayed)
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to create the release and upload the database
+
+concurrency:
+  group: ingest  # never two runs editing the database at once
+  cancel-in-progress: false
+
+env:
+  DATA_TAG: data-latest
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies (CPU-only PyTorch)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: Cache the embedding model
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: hf-all-MiniLM-L6-v2
+
+      - name: Download the current database
+        run: |
+          mkdir -p data
+          if gh release view "$DATA_TAG" > /dev/null 2>&1; then
+            gh release download "$DATA_TAG" --pattern news.db --dir data
+            cp data/news.db data/news-prev.db
+          else
+            echo "No $DATA_TAG release yet: starting a new database (prices are backfilled)."
+          fi
+
+      - name: Ingest news and prices
+        id: ingest
+        continue-on-error: true  # publish what arrived, then fail at the end
+        env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}  # optional
+        run: python ingest.py
+
+      - name: Embed new articles
+        run: python index.py
+
+      - name: Check the database before publishing
+        run: |
+          python - <<'EOF'
+          import sqlite3
+          conn = sqlite3.connect("data/news.db")
+          assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+          articles = conn.execute("SELECT COUNT(*) FROM articles").fetchone()[0]
+          missing = conn.execute("SELECT COUNT(*) FROM articles WHERE embedding IS NULL").fetchone()[0]
+          prices = conn.execute("SELECT coin, COUNT(*), MAX(date) FROM prices GROUP BY coin").fetchall()
+          print(f"{articles} articles ({missing} without embedding); prices: {prices}")
+          assert articles > 0 and missing == 0 and prices
+          EOF
+
+      - name: Publish to the data-latest release
+        run: |
+          if ! gh release view "$DATA_TAG" > /dev/null 2>&1; then
+            gh release create "$DATA_TAG" --title "Data (updated daily)" --latest=false \
+              --notes "news.db is replaced by the Daily ingest workflow; news-prev.db is the run before."
+          fi
+          files="data/news.db"
+          if [ -f data/news-prev.db ]; then files="$files data/news-prev.db"; fi
+          gh release upload "$DATA_TAG" $files --clobber
+
+      - name: Fail if a feed or price fetch had a problem
+        if: steps.ingest.outcome == 'failure'
+        run: |
+          echo "::error::ingest.py reported a problem (see the annotations and the Ingest step's log)."
+          exit 1
