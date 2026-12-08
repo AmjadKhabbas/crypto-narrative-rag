@@ -317,6 +317,29 @@ were written for this eval and the prompt was tuned on them, so these numbers ar
 optimistic. In the agent eval, the check and its revisions add about 12 s and $0.02
 per answered question: 3 of 7 answers got a revision, which roughly doubles their time.
 
+### Where the agent's time goes
+
+Each Claude call is timed and labelled by stage; `evals/time_eval.py` prints the
+breakdown. The search index and embedding model are loaded once before timing
+(27 s on this laptop: in the app that is the first question after startup).
+
+| Stage (mean per question, 11 questions) | Before | After |
+|---|---|---|
+| research (Claude turns choosing tools) | 8.3 s (2.8 turns) | 6.6 s (2.8 turns) |
+| answer | 6.7 s | 6.1 s |
+| claim check | 4.8 s | 3.9 s |
+| revision | 4.5 s | 4.5 s |
+| tools, search, app | 0.1 s | 0.1 s |
+| **total** | **24.3 s, $0.057** | **21.1 s, $0.053** |
+
+Change kept: research thinking effort medium → low. A prompt line asking for
+independent tool calls in the same turn stayed in but did not reduce the turns. The
+answer and check stages did not change, so their difference is run-to-run noise.
+Every check matched the baseline except week-so-far, a search outside the resolved
+range that failed before this change too; it is fixed separately (search_news now
+stays inside the resolved range). Revisions are the next target: 5 of 7 checked
+answers got one, every time for "partial" claims only.
+
 ## Example: the guardrail rewriting a causal claim
 
 The CoinDesk summary for *"Bitcoin falls below $42,000, leaving leveraged traders and

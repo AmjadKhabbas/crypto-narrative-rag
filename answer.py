@@ -428,6 +428,19 @@ FALLBACK_WARNING = "Structured answer unavailable (invalid JSON twice); showing 
 # USD per million tokens (claude-sonnet-5-5; 5-minute cache writes are 1.25x input).
 PRICE_PER_MTOK = {"input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50}
 _usage: contextvars.ContextVar[list | None] = contextvars.ContextVar("usage", default=None)
+_stage: contextvars.ContextVar[str | None] = contextvars.ContextVar("stage", default=None)
+_last_seconds: contextvars.ContextVar[float] = contextvars.ContextVar("last_seconds", default=0.0)
+
+
+@contextmanager
+def stage(name: str):
+    """Record calls made inside the block under this stage (e.g. the revision, which
+    goes through the answer call)."""
+    token = _stage.set(name)
+    try:
+        yield
+    finally:
+        _stage.reset(token)
 
 
 @contextmanager
@@ -441,19 +454,31 @@ def track_usage():
         _usage.reset(token)
 
 
-def record_usage(response, stage: str) -> None:
+def record_usage(response, stage: str, seconds: float | None = None) -> None:
+    """Add one call's tokens, its time (from messages_create unless given) and its stage."""
     calls, u = _usage.get(), getattr(response, "usage", None)
     if calls is None or u is None:
         return
-    calls.append({"stage": stage, "input": u.input_tokens or 0, "output": u.output_tokens or 0,
+    calls.append({"stage": _stage.get() or stage,
+                  "input": u.input_tokens or 0, "output": u.output_tokens or 0,
                   "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
-                  "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0})
+                  "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0,
+                  "seconds": round(_last_seconds.get() if seconds is None else seconds, 2)})
+
+
+def _cost(calls: list[dict]) -> float:
+    return round(sum(sum(c[k] for c in calls) * PRICE_PER_MTOK[k] for k in PRICE_PER_MTOK) / 1_000_000, 5)
 
 
 def usage_summary(calls: list[dict]) -> dict:
     totals = {k: sum(c[k] for c in calls) for k in PRICE_PER_MTOK}
-    cost = sum(totals[k] * PRICE_PER_MTOK[k] for k in PRICE_PER_MTOK) / 1_000_000
-    return {"calls": len(calls), **{f"{k}_tokens": v for k, v in totals.items()}, "cost_usd": round(cost, 5)}
+    stages = {}
+    for name in dict.fromkeys(c["stage"] for c in calls):
+        mine = [c for c in calls if c["stage"] == name]
+        stages[name] = {"calls": len(mine), "seconds": round(sum(c.get("seconds", 0) for c in mine), 2),
+                        "cost_usd": _cost(mine)}
+    return {"calls": len(calls), **{f"{k}_tokens": v for k, v in totals.items()}, "cost_usd": _cost(calls),
+            "seconds": round(sum(c.get("seconds", 0) for c in calls), 2), "by_stage": stages}
 
 
 def messages_create(**kwargs):
@@ -463,7 +488,10 @@ def messages_create(**kwargs):
         raise RuntimeError("ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key.")
     client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
     try:
-        return client.messages.create(model=MODEL, **kwargs)
+        started = perf_counter()
+        response = client.messages.create(model=MODEL, **kwargs)
+        _last_seconds.set(perf_counter() - started)
+        return response
     except anthropic.AuthenticationError as e:
         raise RuntimeError("Anthropic rejected the API key. Check ANTHROPIC_API_KEY in .env.") from e
     except anthropic.RateLimitError as e:
@@ -623,7 +651,8 @@ def verify_and_revise(prompt: str, structured: dict, adjustments: list[str], art
     if verify.score(checked) > 0:
         info.update(revision_tried=True, before=verify.counts(checked))
         try:
-            raw, stop = call_claude_structured(verify.revision_prompt(prompt, structured, checked))
+            with stage("revision"):
+                raw, stop = call_claude_structured(verify.revision_prompt(prompt, structured, checked))
             if stop != "end_turn":
                 raise StructuredError(f"revision stopped early ({stop})")
             revised, revised_adjustments = parse_structured(raw, moves, gaps, start, end)

@@ -68,6 +68,17 @@ def use_agent_fixture() -> None:
     answer_module.PRICES_JSON = None
 
 
+def warm_up() -> float:
+    """Load the index and the embedding model once, as the app does at startup, so the
+    first question's time is not mostly model loading. Returns the seconds it took."""
+    started = time.perf_counter()
+    retrieve_module.retrieve("bitcoin", k=1)
+    return time.perf_counter() - started
+
+
+STAGES = ("research", "answer", "verify", "revision")
+
+
 def eval_agent(questions: list[dict]) -> list[dict]:
     rows = []
     default = (TODAY - timedelta(days=answer_module.DEFAULT_DAYS), TODAY)
@@ -164,6 +175,27 @@ def build_report(phrases: list[dict], agent_rows: list[dict] | None) -> str:
         return f"{sum(bool(a[key]) for a in rated)}/{len(rated)}"
 
     cost = sum(a["usage"]["cost_usd"] for a in done)
+    if done and all("by_stage" in a["usage"] for a in done):
+        out += ["", "## Where the time goes", "",
+                "Mean per question. Claude calls are timed one by one; \"other\" is the rest: tools, "
+                "search and the app's own work.", "",
+                "| Stage | Claude calls | Seconds | Share | Cost |", "|---|---|---|---|---|"]
+        total = statistics.mean(a["seconds"] for a in done)
+        for name in STAGES:
+            empty = {"calls": 0, "seconds": 0, "cost_usd": 0}
+            st_rows = [a["usage"]["by_stage"].get(name, empty) for a in done]
+            secs = statistics.mean(r["seconds"] for r in st_rows)
+            out.append(f"| {name} | {statistics.mean(r['calls'] for r in st_rows):.1f} | {secs:.1f}s "
+                       f"| {secs / total:.0%} | ${statistics.mean(r['cost_usd'] for r in st_rows):.4f} |")
+        other = total - statistics.mean(a["usage"]["seconds"] for a in done)
+        out.append(f"| other | – | {other:.1f}s | {other / total:.0%} | – |")
+        calls = statistics.mean(a["usage"]["calls"] for a in done)
+        out.append(f"| **total** | {calls:.1f} | **{total:.1f}s** | 100% | |")
+        revised = [a for a in done if (a.get("verification") or {}).get("revision_tried")]
+        out.append("")
+        out.append(f"Revisions requested: {len(revised)} of "
+                   f"{sum(1 for a in done if a.get('verification') and 'counts' in a['verification'])} "
+                   "checked answers.")
     out += ["", "## Summary", "", "| Check | Result |", "|---|---|",
             f"| Tool choice (required tools called) | {share('tools_ok')} |",
             f"| Step cap (at most {agent.MAX_TOOL_CALLS} calls) | {share('cap_ok')} |",
@@ -199,6 +231,7 @@ def main() -> None:
     agent_rows = None
     if not args.phrases_only:
         use_agent_fixture()
+        print(f"Warm-up (index and embedding model): {warm_up():.1f}s, not counted.")
         print("Running the agent questions...")
         questions = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
         if args.only:
