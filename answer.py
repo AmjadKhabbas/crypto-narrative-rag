@@ -19,6 +19,8 @@ answer(question, date_from=None, date_to=None) -> {
                   exists (Claude not called),
     "price_summary": {coin: {start, end, open_usd, close_usd, change_pct, low, high,
                   biggest_move}} for price-only answers,
+    "verification": each cited claim checked against its articles by a second Claude
+                  call, with at most one revision (see verify.py); None when not run,
 }
 
 Claude returns JSON (structured outputs). If it is invalid twice, the answer falls
@@ -41,11 +43,13 @@ from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from time import perf_counter
 
 import anthropic
 from dotenv import load_dotenv
 
 import store
+import verify
 from retrieve import _to_datetime, load_index, retrieve
 
 log = logging.getLogger("answer")
@@ -58,6 +62,7 @@ TOP_K = 8
 MIN_RAW_SIM = 0.3          # below this, nothing retrieved is relevant enough to answer from
 BIG_MOVE_PCT = 5.0         # a daily move at least this large (either way) counts as big
 DEFAULT_DAYS = 7
+VERIFY_CLAIMS = True       # check each cited claim against its articles (verify.py)
 
 # Causal wording the answer must not use about price moves.
 BANNED_PHRASES = [
@@ -521,7 +526,7 @@ def compose(question: str, articles: list[dict], moves: list[dict], start: datet
     result = {"answer": "", "citations": [], "articles": articles, "price_moves": moves,
               "coverage_gaps": gaps, "warnings": [], "adjustments": [], "model": None,
               "declined": False, "structured": None, "biggest_down_day": biggest_down_day(moves),
-              "price_only": False}
+              "price_only": False, "verification": None}
 
     top_sim = max((a["raw_sim"] for a in articles), default=0.0)
     if top_sim < MIN_RAW_SIM:
@@ -554,6 +559,10 @@ def compose(question: str, articles: list[dict], moves: list[dict], start: datet
             break
         except StructuredError as e:
             log.warning("Structured answer, attempt %d of %d: %s", attempt, STRUCTURED_ATTEMPTS, e)
+
+    if structured is not None and VERIFY_CLAIMS:
+        structured, result["adjustments"], result["verification"] = verify_and_revise(
+            prompt, structured, result["adjustments"], articles, moves, gaps, start, end, result["warnings"])
 
     if structured is not None:
         text = render_text(structured)
@@ -593,6 +602,46 @@ def compose(question: str, articles: list[dict], moves: list[dict], start: datet
     result["citations"] = citations
     result["structured"] = structured
     return result
+
+
+def verify_and_revise(prompt: str, structured: dict, adjustments: list[str], articles: list[dict],
+                      moves: list[dict], gaps: list[dict], start: datetime, end: datetime,
+                      warnings: list[str]) -> tuple[dict, list[str], dict]:
+    """Check every cited claim; if any fails, ask for one revision and keep it only if
+    it checks out better. Returns (answer, adjustments, verification)."""
+    started = perf_counter()
+    calls = _usage.get()
+    first_call = len(calls) if calls is not None else 0
+    try:
+        checked = verify.check_claims(verify.claims_of(structured), articles)
+    except RuntimeError as e:
+        log.warning("Claim check failed: %s", e)
+        warnings.append(f"Claim check unavailable: {e}")
+        return structured, adjustments, {"error": str(e), "seconds": round(perf_counter() - started, 1)}
+
+    info = {"revised": False, "revision_tried": False}
+    if verify.score(checked) > 0:
+        info.update(revision_tried=True, before=verify.counts(checked))
+        try:
+            raw, stop = call_claude_structured(verify.revision_prompt(prompt, structured, checked))
+            if stop != "end_turn":
+                raise StructuredError(f"revision stopped early ({stop})")
+            revised, revised_adjustments = parse_structured(raw, moves, gaps, start, end)
+            rechecked = verify.check_claims(verify.claims_of(revised), articles)
+            if verify.score(rechecked) < verify.score(checked):
+                structured, adjustments, checked = revised, revised_adjustments, rechecked
+                info["revised"] = True
+        except (StructuredError, RuntimeError) as e:
+            log.warning("Revision discarded: %s", e)
+
+    n = verify.counts(checked)
+    if n["unsupported"] or n["partial"]:
+        warnings.append(f"Claims not supported by their articles: {n['unsupported']} unsupported, "
+                        f"{n['partial']} partial")
+    info.update(claims=checked, counts=n, by_day=verify.by_day(checked),
+                seconds=round(perf_counter() - started, 1),
+                usage=usage_summary(calls[first_call:]) if calls is not None else None)
+    return structured, adjustments, info
 
 
 def main() -> None:

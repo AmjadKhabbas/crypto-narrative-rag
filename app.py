@@ -436,7 +436,23 @@ def badge(coin: str, value: float | None) -> str:
     return f'<span class="cnr-badge {cls}">{coin} {arrow} {abs(value):.1f}%</span>'
 
 
-def timeline(structured: dict, citations: list[dict], selected: str | None, shade_day: str | None) -> str:
+VERDICT_LABEL = {"supported": "✓ Matches sources", "partial": "Partly supported",
+                 "unsupported": "Not in sources"}
+
+
+def verdict_tag(verification: dict | None, day: str) -> str:
+    """The worst verdict among the day's claims, with the checker's reasons on hover."""
+    if not verification or "by_day" not in verification or day not in verification["by_day"]:
+        return ""
+    v = verification["by_day"][day]
+    reasons = " · ".join(c["reason"] for c in verification["claims"]
+                         if c["date"] == day and c["verdict"] != "supported")
+    title = f' title="{esc(reasons)}"' if reasons else ""
+    return f'<span class="cnr-verdict {v}"{title}>{VERDICT_LABEL[v]}</span>'
+
+
+def timeline(structured: dict, citations: list[dict], selected: str | None, shade_day: str | None,
+             verification: dict | None = None) -> str:
     by_n = {c["n"]: c for c in citations}
     urls = {n: c["url"] for n, c in by_n.items()}
     cards = []
@@ -449,6 +465,7 @@ def timeline(structured: dict, citations: list[dict], selected: str | None, shad
             tags += '<span class="cnr-sel">Selected on chart</span>'
         if d["date"] == shade_day:
             tags += '<span class="cnr-bigtag">Biggest BTC fall</span>'
+        tags += verdict_tag(verification, d["date"])
         cites = [by_n[n] for n in d["citations"] if n in by_n]
         cards.append(
             f'<div class="{" ".join(classes)}"><div class="cnr-day-head">'
@@ -490,6 +507,30 @@ def check_rows(result: dict) -> str:
                                 "Shown as gaps, not explained.")
     else:
         row("ok", "Coverage", "Every big price move has articles.")
+    v = result.get("verification")
+    if v and "error" in v:
+        row("warn", "Claims vs sources", f"Claim check unavailable ({esc(v['error'])}); the answer "
+                                         "is shown unchecked.")
+    elif v:
+        n, total = v["counts"], sum(v["counts"].values())
+        revision = ""
+        if v["revised"]:
+            b = v["before"]
+            revision = (f" One revision: {b['unsupported']} unsupported and {b['partial']} partly "
+                        f"supported before, {n['unsupported']} and {n['partial']} after.")
+        elif v["revision_tried"]:
+            revision = " A revision was tried and discarded: it was not better."
+        if n["partial"] or n["unsupported"]:
+            items = "".join(f"<li>{esc(c['text'])} <i>({VERDICT_LABEL[c['verdict']].lower()}: "
+                            f"{esc(c['reason'])})</i></li>"
+                            for c in v["claims"] if c["verdict"] != "supported")
+            row("warn", "Claims vs sources",
+                f"{total} claims checked against their articles: {n['supported']} supported, "
+                f"{n['partial']} partly supported, {n['unsupported']} not supported.{revision}"
+                f'<ul class="cnr-fixes">{items}</ul>')
+        else:
+            row("ok", "Claims vs sources", f"{total} claim{'s' * (total != 1)} checked against the "
+                                           f"articles they cite: all supported.{revision}")
     top = max((a["raw_sim"] for a in result["articles"]), default=0.0)
     row("ok", "Relevance", f"Best match {top:.2f} (answers need at least {MIN_RAW_SIM:.2f}).")
     if result.get("adjustments"):
@@ -694,7 +735,8 @@ if tab_ask.open:
                     urls = {c["n"]: c["url"] for c in result["citations"]}
                     st.html(f'<p class="cnr-label">Answer · {esc(st.session_state["asked"])}</p>'
                             f'<p class="cnr-intro">{summary_html(structured["intro"], urls)}</p>'
-                            + timeline(structured, result["citations"], selected, shade_day)
+                            + timeline(structured, result["citations"], selected, shade_day,
+                                       result.get("verification"))
                             + f'<p class="cnr-closing">{summary_html(structured["closing"], urls)}</p>')
                 else:
                     with st.container(key="answer_card"):

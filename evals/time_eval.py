@@ -113,7 +113,7 @@ def eval_agent(questions: list[dict]) -> list[dict]:
             "answer_ok": answered == q["expect_answer"] and price_only_ok is not False,
             "answered": answered, "price_only": price_only,
             "checks_ok": not problems, "warnings": r["warnings"], "evidence_ok": evidence_ok,
-            "usage": r["usage"], "answer": r["answer"],
+            "usage": r["usage"], "answer": r["answer"], "verification": r.get("verification"),
             "citations": [{"n": c["n"], "date": c["date"][:10], "title": c["title"], "url": c["url"]}
                           for c in r["citations"]],
             "steps": steps,

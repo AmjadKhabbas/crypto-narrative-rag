@@ -4,7 +4,7 @@
     "question": "What happened to bitcoin last week?",
     "note": null,
     "error": null,
-    "seconds": 29.5,
+    "seconds": 60.4,
     "tools": [
       "resolve_time",
       "get_prices",
@@ -23,18 +23,19 @@
     },
     "answer_ok": true,
     "answered": true,
+    "price_only": false,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": true,
     "usage": {
-      "calls": 4,
-      "input_tokens": 10852,
-      "output_tokens": 2520,
+      "calls": 5,
+      "input_tokens": 13105,
+      "output_tokens": 2710,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.0469
+      "cost_usd": 0.05331
     },
-    "answer": "Per CoinGecko, bitcoin went from about $59,963 on Nov 30 to about $46,403 at the end of Dec 6, with the steepest falls on Dec 3 and Dec 4. Articles in the same period reported quantum-security worries and falling tech stocks [1][4][6].\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Decrypt reported bitcoin falling more than 11% on the day, alongside calls from tech firms and U.S. agencies for a faster move to quantum-resistant encryption [1]. It also reported a 15% overnight fall to multi-year lows alongside an NSA warning [2].\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): CoinDesk reported bitcoin under $46,000 for the first time in nearly three years as traditional risk markets fell [4]. Cointelegraph reported 2.9K BTC of Satoshi-era coins moving [3] and bitcoin holding $50K at the Wall Street open as stocks dropped on Nvidia and OpenAI concerns [5].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): CoinDesk reported bitcoin below $42,000, with leveraged traders exposed and the Fear & Greed index at 8, alongside cryptography scares and falling tech stocks [6].\n- 2026-12-06 (BTC +7.8%, ETH +7.7%): Decrypt covered Espresso Systems' experimental method to lock bitcoin against future quantum attacks [7]. CoinDesk reported bitcoin's BVIV fear gauge at an all-time high [8].\n\nThe articles do not say why prices rebounded on Dec 6, and every big-move day had coverage.",
+    "answer": "Per CoinGecko, bitcoin went from $59,962.54 on Nov 30 to $46,403.46 on Dec 6, with most of the fall on Dec 3-5. Articles in the period reported quantum-security worries and falling tech stocks alongside the slide [1][2][6].\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Decrypt reported bitcoin falling more than 11% on the day, alongside calls from tech firms and U.S. agencies for quantum-resistant encryption [1]. A second Decrypt piece described a 15% overnight fall to multi-year lows [2].\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): CoinDesk reported bitcoin under $46,000 for the first time in nearly three years while risk markets fell [4]. Cointelegraph noted bitcoin holding $50K at the Wall Street open and the largest pre-2011 coin movement in two years [5][3].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): CoinDesk reported bitcoin below $42,000, leveraged traders exposed, and the Fear & Greed index at 8, extreme fear [6].\n- 2026-12-06 (BTC +7.8%, ETH +7.7%): Decrypt reported Espresso Systems unveiling an experimental way to lock bitcoin against future quantum attacks [7]. CoinDesk reported bitcoin's BVIV fear gauge at an all-time high [8].\n\nEvery big move fell on a day with coverage, but the articles do not establish why prices moved.",
     "citations": [
       {
         "n": 1,
@@ -43,10 +44,10 @@
         "url": "https://decrypt.co/384455/bitcoin-plunges-double-digits-as-big-tech-urges-switch-to-post-quantum-cryptography"
       },
       {
-        "n": 4,
-        "date": "2026-12-04",
-        "title": "Bitcoin adds to plunge, falling under $46,000 for first time in nearly three years",
-        "url": "https://www.coindesk.com/markets/2026/12/04/bitcoin-adds-to-plunge-falling-under-usd50-000-for-first-time-in-nearly-three-years"
+        "n": 2,
+        "date": "2026-12-03",
+        "title": "Morning Minute: Bitcoin Plummets as The NSA Warns Post-Quantum Crypto Needed Now",
+        "url": "https://decrypt.co/384468/morning-minute-bitcoin-plummets-as-the-nsa-warns-post-quantum-crypto-needed-now"
       },
       {
         "n": 6,
@@ -55,22 +56,22 @@
         "url": "https://www.coindesk.com/business/2026/12/04/bitcoin-falls-below-usd42-000-leaving-leveraged-traders-and-bitcoin-backed-borrowers-exposed"
       },
       {
-        "n": 2,
-        "date": "2026-12-03",
-        "title": "Morning Minute: Bitcoin Plummets as The NSA Warns Post-Quantum Crypto Needed Now",
-        "url": "https://decrypt.co/384468/morning-minute-bitcoin-plummets-as-the-nsa-warns-post-quantum-crypto-needed-now"
-      },
-      {
-        "n": 3,
+        "n": 4,
         "date": "2026-12-04",
-        "title": "Satoshi-era Bitcoin awakenings hit 2.9K BTC amid ‘cryptographic war mode’",
-        "url": "https://cointelegraph.com/news/satoshi-era-bitcoin-awakenings-hit-23k-btc-cryptographic-war-mode"
+        "title": "Bitcoin adds to plunge, falling under $46,000 for first time in nearly three years",
+        "url": "https://www.coindesk.com/markets/2026/12/04/bitcoin-adds-to-plunge-falling-under-usd50-000-for-first-time-in-nearly-three-years"
       },
       {
         "n": 5,
         "date": "2026-12-04",
         "title": "Bitcoin defends $50K as stocks ignore US jobs miss over Nvidia woes",
         "url": "https://cointelegraph.com/markets/bitcoin-defends-50k-stocks-us-jobs-miss-nvidia-woes"
+      },
+      {
+        "n": 3,
+        "date": "2026-12-04",
+        "title": "Satoshi-era Bitcoin awakenings hit 2.9K BTC amid ‘cryptographic war mode’",
+        "url": "https://cointelegraph.com/news/satoshi-era-bitcoin-awakenings-hit-23k-btc-cryptographic-war-mode"
       },
       {
         "n": 7,
@@ -95,7 +96,7 @@
         "summary": "Nov 30 – Dec 6 (last week)",
         "ok": true,
         "auto": false,
-        "seconds": 0.02
+        "seconds": 0.0
       },
       {
         "n": 2,
@@ -108,7 +109,7 @@
         "summary": "BTC -22.6% (Nov 30 – Dec 6)",
         "ok": true,
         "auto": false,
-        "seconds": 0.01
+        "seconds": 0.0
       },
       {
         "n": 3,
@@ -122,7 +123,7 @@
         "summary": "8 articles on 4 days (+1 big-move day)",
         "ok": true,
         "auto": false,
-        "seconds": 8.7
+        "seconds": 35.78
       }
     ]
   },
@@ -131,7 +132,7 @@
     "question": "What's driving crypto this week?",
     "note": null,
     "error": null,
-    "seconds": 17.3,
+    "seconds": 11.8,
     "tools": [
       "resolve_time",
       "search_news",
@@ -149,28 +150,22 @@
       "source": "from “this week”",
       "label": "Dec 7 (week so far: 1 day) · from “this week”"
     },
-    "answer_ok": true,
-    "answered": true,
+    "answer_ok": false,
+    "answered": false,
+    "price_only": false,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": null,
     "usage": {
-      "calls": 4,
-      "input_tokens": 10231,
-      "output_tokens": 2009,
+      "calls": 3,
+      "input_tokens": 8068,
+      "output_tokens": 1111,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.04055
+      "cost_usd": 0.02725
     },
-    "answer": "The only article provided for this period is a Cointelegraph explainer on BN254 and an Ethereum warning, which says dozens of crypto protocols, networks and developer tools currently or previously relied on BN254 [1]. On CoinGecko, BTC rose 2.63% and ETH 3.78% on 2026-12-07, with the day still in progress.\n\n- 2026-12-07 (BTC +2.6%, ETH +3.8%): Cointelegraph published an explainer on what Ethereum's BN254 warning means for crypto [1]. CoinGecko shows BTC going from $46,403.46 to $47,624.79 and ETH from $1,431.28 to $1,485.36, and the article does not discuss price moves [1].\n\nThe provided article does not say why prices rose, so this summary cannot explain the day's moves, and the coverage notes list no big-move days without articles.",
-    "citations": [
-      {
-        "n": 1,
-        "date": "2026-12-07",
-        "title": "BN254 explained: What Ethereum’s warning means for crypto",
-        "url": "https://cointelegraph.com/news/bn254-explained-what-ethereums-warning-means-for-crypto"
-      }
-    ],
+    "answer": "No relevant coverage found. None of the articles from 2026-12-07 to 2026-12-07 closely matches this question, so there is nothing to cite. Try a broader question or a wider date range.",
+    "citations": [],
     "steps": [
       {
         "n": 1,
@@ -181,21 +176,21 @@
         "summary": "Dec 7 (week so far: 1 day)",
         "ok": true,
         "auto": false,
-        "seconds": 0.02
+        "seconds": 0.01
       },
       {
         "n": 2,
         "tool": "search_news",
         "input": {
-          "query": "crypto market bitcoin ethereum drivers",
-          "date_from": "2026-12-02",
+          "query": "crypto market drivers",
+          "date_from": "2026-11-30",
           "date_to": "2026-12-07",
           "coin": "ANY"
         },
-        "summary": "10 articles on 5 days (+2 big-move days)",
+        "summary": "6 articles on 4 days",
         "ok": true,
         "auto": false,
-        "seconds": 0.08
+        "seconds": 0.02
       },
       {
         "n": 3,
@@ -208,7 +203,7 @@
         "summary": "BTC -20.6% (Nov 30 – Dec 7)",
         "ok": true,
         "auto": false,
-        "seconds": 0.01
+        "seconds": 0.0
       },
       {
         "n": 4,
@@ -221,7 +216,7 @@
         "summary": "ETH -10.2% (Nov 30 – Dec 7)",
         "ok": true,
         "auto": false,
-        "seconds": 0.01
+        "seconds": 0.0
       }
     ]
   },
@@ -230,7 +225,7 @@
     "question": "When did Trump Media get hit by a margin call, and what was reported?",
     "note": null,
     "error": null,
-    "seconds": 13.8,
+    "seconds": 30.0,
     "tools": [
       "find_event",
       "search_news"
@@ -248,18 +243,19 @@
     },
     "answer_ok": true,
     "answered": true,
+    "price_only": false,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": true,
     "usage": {
-      "calls": 3,
-      "input_tokens": 9482,
-      "output_tokens": 1790,
+      "calls": 6,
+      "input_tokens": 16556,
+      "output_tokens": 3556,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.03686
+      "cost_usd": 0.06867
     },
-    "answer": "Trump Media's bitcoin-backed loan was covered across all three days, and a $25 million margin call was reported on 2026-12-04 (a Friday evening) [5]. CoinGecko data shows BTC fell each day, from $58,890.49 to $43,042.39.\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Cointelegraph reported that Trump Media named Coinbase and Blockchain.com as lenders on its Bitcoin-backed financing, in a sell-off that was putting its collateral under pressure [1]. BTC fell 10.20% on CoinGecko.\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): CoinDesk reported that the plunge raised liquidation risk on the $200 million loan [3]. Decrypt said the loan's Bitcoin index fell below an estimated liquidation range [4]. CoinDesk, citing Reuters, reported a $25 million margin call on Friday evening [5].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): Cointelegraph reported that Trump Media transferred $25M to cover the margin call [8]. CoinDesk said Maple Finance reported margin calls going out across the industry [7].\n\nEvery big price move fell on a day with coverage, but the articles do not say why prices fell.",
+    "answer": "CoinDesk, citing Reuters, reported that Trump Media was hit by a $25 million margin call on its bitcoin-backed $200 million loan on Friday evening [5]. Bitcoin fell on each day of the period, per CoinGecko price data.\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Cointelegraph reported that Trump Media named Coinbase and Blockchain.com as lenders on its Bitcoin-backed financing, and described a sell-off putting the collateral under pressure [1].\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): CoinDesk reported that the bitcoin plunge raised liquidation risk for the loan [3], and Decrypt said the loan's bitcoin index fell below an estimated liquidation range [4]. CoinDesk then relayed Reuters' report of a $25 million margin call on Friday evening [5].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): Cointelegraph reported that Trump Media transferred $25 million to cover the margin call [8]. Maple Finance said margin calls were going out across the industry [7].\n\nEvery big price move fell on a day with articles, though the articles do not say why prices fell.",
     "citations": [
       {
         "n": 5,
@@ -303,26 +299,26 @@
         "n": 1,
         "tool": "find_event",
         "input": {
-          "description": "Trump Media hit by a margin call"
+          "description": "Trump Media margin call"
         },
-        "summary": "likely Dec 4 (6 matching articles)",
+        "summary": "likely Dec 4 (7 matching articles)",
         "ok": true,
         "auto": false,
-        "seconds": 0.03
+        "seconds": 0.02
       },
       {
         "n": 2,
         "tool": "search_news",
         "input": {
           "query": "Trump Media margin call",
-          "date_from": "2026-11-30",
+          "date_from": "2026-12-02",
           "date_to": "2026-12-07",
           "coin": "ANY"
         },
         "summary": "10 articles on 4 days (+2 big-move days)",
         "ok": true,
         "auto": false,
-        "seconds": 0.09
+        "seconds": 0.04
       }
     ]
   },
@@ -331,7 +327,7 @@
     "question": "What were the biggest bitcoin moves in the past month, and what was reported on those days?",
     "note": null,
     "error": null,
-    "seconds": 18.3,
+    "seconds": 37.2,
     "tools": [
       "resolve_time",
       "biggest_moves",
@@ -350,18 +346,19 @@
     },
     "answer_ok": true,
     "answered": true,
+    "price_only": false,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": true,
     "usage": {
-      "calls": 4,
-      "input_tokens": 12099,
-      "output_tokens": 2360,
+      "calls": 7,
+      "input_tokens": 21988,
+      "output_tokens": 4974,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.0478
+      "cost_usd": 0.09372
     },
-    "answer": "Per CoinGecko, bitcoin's biggest daily moves came from December 3 to 6, and coverage in those days centered on quantum-security worries [1][2][11].\n\n- 2026-11-14 (BTC -6.1%, ETH -8.5%): No articles cover this day.\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Decrypt reported bitcoin's slide alongside calls from tech firms and U.S. agencies for quantum-resistant encryption [1][2]. It also reported that early mining rewards worth $47 million moved [3].\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): Bitcoin touched $50,000 for the first time since August 2024 [4], and CoinDesk reported it under $46,000 as traditional risk markets tumbled [6]. Early miners were reported moving $183 million to new addresses [5].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): CoinDesk reported bitcoin below $42,000 with the Fear & Greed index at 8 [7]. A later report said it rebounded to $44,600 as OpenAI and Anthropic downplayed the encryption threat [9].\n- 2026-12-06 (BTC +7.8%, ETH +7.7%): CoinDesk reported bitcoin's fear gauge BVIV at an all-time high [11]. Decrypt covered Espresso Systems' experimental quantum-protection method for bitcoin holders [10].\n\nCoverage is missing for 2026-11-14, when BTC fell 6.14% and ETH fell 8.48%, so the articles do not say why prices fell that day.",
+    "answer": "Per CoinGecko, bitcoin's biggest daily moves were -14.22% on 2026-12-04, -10.20% on 2026-12-03, -6.14% on 2026-11-14 and +7.81% on 2026-12-06. Coverage in the articles centers on quantum-cryptography worries [1][2][7].\n\n- 2026-11-14 (BTC -6.1%, ETH -8.5%): No articles cover this day.\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Decrypt reported bitcoin's sharp fall alongside calls from tech firms and U.S. agencies for a faster move to quantum-resistant encryption [1][2]. It also reported $47 million of early-mined coins moving [3].\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): Cointelegraph reported bitcoin touching $50,000 for the first time since August 2024 [4]. CoinDesk reported it under $46,000 as traditional risk markets also fell, and early miners moving $183 million to new addresses [5][6].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): CoinDesk reported bitcoin below $42,000 with the Fear & Greed index at 8 [7]. It later reported a rebound to $44,600 alongside comments from OpenAI researchers that underlying weaknesses in internet encryption are not new [9].\n- 2026-12-06 (BTC +7.8%, ETH +7.7%): Decrypt reported Espresso Systems unveiling an experimental way to lock bitcoin against quantum attacks [10]. CoinDesk reported bitcoin's BVIV fear gauge at an all-time high [11].\n\nCoverage is missing for 2026-11-14, when BTC fell 6.14% and ETH fell 8.48%, as no articles were provided for that day.",
     "citations": [
       {
         "n": 1,
@@ -376,10 +373,10 @@
         "url": "https://decrypt.co/384468/morning-minute-bitcoin-plummets-as-the-nsa-warns-post-quantum-crypto-needed-now"
       },
       {
-        "n": 11,
-        "date": "2026-12-06",
-        "title": "Peak fear: Bitcoin VIX surged way past its peak during the FTX collapse",
-        "url": "https://www.coindesk.com/markets/2026/12/06/peak-fear-bitcoin-vix-surged-way-past-its-peak-during-the-ftx-collapse-this-week"
+        "n": 7,
+        "date": "2026-12-05",
+        "title": "Bitcoin falls below $42,000, leaving leveraged traders and bitcoin-backed borrowers exposed",
+        "url": "https://www.coindesk.com/business/2026/12/04/bitcoin-falls-below-usd42-000-leaving-leveraged-traders-and-bitcoin-backed-borrowers-exposed"
       },
       {
         "n": 3,
@@ -394,22 +391,16 @@
         "url": "https://cointelegraph.com/markets/bitcoin-price-developers-pledge-january-quantum-proposals"
       },
       {
-        "n": 6,
-        "date": "2026-12-04",
-        "title": "Bitcoin adds to plunge, falling under $46,000 for first time in nearly three years",
-        "url": "https://www.coindesk.com/markets/2026/12/04/bitcoin-adds-to-plunge-falling-under-usd50-000-for-first-time-in-nearly-three-years"
-      },
-      {
         "n": 5,
         "date": "2026-12-04",
         "title": "Early bitcoin miners move $183 million in BTC to new addresses in apparent defensive shift",
         "url": "https://www.coindesk.com/markets/2026/12/04/early-bitcoin-miners-move-usd183-million-in-btc-to-secure-addresses-in-apparent-defensive-shift"
       },
       {
-        "n": 7,
-        "date": "2026-12-05",
-        "title": "Bitcoin falls below $42,000, leaving leveraged traders and bitcoin-backed borrowers exposed",
-        "url": "https://www.coindesk.com/business/2026/12/04/bitcoin-falls-below-usd42-000-leaving-leveraged-traders-and-bitcoin-backed-borrowers-exposed"
+        "n": 6,
+        "date": "2026-12-04",
+        "title": "Bitcoin adds to plunge, falling under $46,000 for first time in nearly three years",
+        "url": "https://www.coindesk.com/markets/2026/12/04/bitcoin-adds-to-plunge-falling-under-usd50-000-for-first-time-in-nearly-three-years"
       },
       {
         "n": 9,
@@ -422,6 +413,12 @@
         "date": "2026-12-06",
         "title": "This a16z-Backed Project Says It Can Shield Bitcoin From Quantum Attacks Today—With a Laptop",
         "url": "https://decrypt.co/384650/a16z-espresso-shield-bitcoin-quantum-attacks"
+      },
+      {
+        "n": 11,
+        "date": "2026-12-06",
+        "title": "Peak fear: Bitcoin VIX surged way past its peak during the FTX collapse",
+        "url": "https://www.coindesk.com/markets/2026/12/06/peak-fear-bitcoin-vix-surged-way-past-its-peak-during-the-ftx-collapse-this-week"
       }
     ],
     "steps": [
@@ -434,7 +431,7 @@
         "summary": "Nov 8 – Dec 7 (past month)",
         "ok": true,
         "auto": false,
-        "seconds": 0.02
+        "seconds": 0.0
       },
       {
         "n": 2,
@@ -447,7 +444,7 @@
         "summary": "Dec 4 -14.2%, Dec 3 -10.2%, Dec 6 +7.8%",
         "ok": true,
         "auto": false,
-        "seconds": 0.02
+        "seconds": 0.0
       },
       {
         "n": 3,
@@ -461,7 +458,7 @@
         "summary": "12 articles on the 5 biggest-move days (4 with news)",
         "ok": true,
         "auto": false,
-        "seconds": 0.06
+        "seconds": 0.05
       }
     ]
   },
@@ -484,35 +481,36 @@
     "window": {
       "start": "2026-11-01",
       "end": "2026-11-30",
-      "source": "from “november”",
-      "label": "Nov 1 – Nov 30 (november) · from “november”"
+      "source": "from “in november”",
+      "label": "Nov 1 – Nov 30 (in november) · from “in november”"
     },
     "answer_ok": true,
     "answered": false,
+    "price_only": true,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": null,
     "usage": {
       "calls": 3,
-      "input_tokens": 6893,
-      "output_tokens": 252,
+      "input_tokens": 6899,
+      "output_tokens": 256,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.01631
+      "cost_usd": 0.01636
     },
-    "answer": "No relevant coverage found. None of the articles from 2026-11-01 to 2026-11-30 closely matches this question, so there is nothing to cite. Try a broader question or a wider date range.",
+    "answer": "No news coverage exists for 2026-11-01 to 2026-11-30: the news archive starts on 2026-12-02. So this answer has prices only, from CoinGecko, and nothing about what was reported.\n\n- **Ether (ETH)**: $2,254 at the start of 2026-11-01, $1,664 at the close of 2026-11-30 (-26.2%). Lowest daily close $1,620 (2026-11-20), highest $2,423 (2026-11-04); biggest daily move -8.5% on 2026-11-14.",
     "citations": [],
     "steps": [
       {
         "n": 1,
         "tool": "resolve_time",
         "input": {
-          "text": "November"
+          "text": "in November"
         },
-        "summary": "Nov 1 – Nov 30 (november)",
+        "summary": "Nov 1 – Nov 30 (in november)",
         "ok": true,
         "auto": false,
-        "seconds": 0.02
+        "seconds": 0.0
       },
       {
         "n": 2,
@@ -525,7 +523,7 @@
         "summary": "ETH -26.2% (Nov 1 – Nov 30)",
         "ok": true,
         "auto": false,
-        "seconds": 0.01
+        "seconds": 0.0
       },
       {
         "n": 3,
@@ -539,7 +537,7 @@
         "summary": "0 articles on the 5 biggest-move days (0 with news)",
         "ok": true,
         "auto": true,
-        "seconds": 0.02
+        "seconds": 0.01
       }
     ]
   },
@@ -548,13 +546,12 @@
     "question": "What was reported on December 4?",
     "note": null,
     "error": null,
-    "seconds": 15.8,
+    "seconds": 15.1,
     "tools": [
       "resolve_time",
-      "search_news",
-      "get_prices"
+      "search_news"
     ],
-    "tool_calls": 3,
+    "tool_calls": 2,
     "refused_calls": 0,
     "cap_ok": true,
     "tools_ok": true,
@@ -567,30 +564,31 @@
     },
     "answer_ok": true,
     "answered": true,
+    "price_only": false,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": true,
     "usage": {
-      "calls": 4,
-      "input_tokens": 9494,
-      "output_tokens": 1627,
+      "calls": 5,
+      "input_tokens": 10834,
+      "output_tokens": 1683,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.03526
+      "cost_usd": 0.0385
     },
-    "answer": "On 2026-12-04, CoinGecko data shows BTC fell 14.22% and ETH fell 12.53%, while Decrypt reported Bitcoin below $50K and crypto fear at a record low [4].\n\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): Decrypt reported Bitcoin below $50K, more than 60% under its all-time high, and the market at its lowest levels in over two years alongside warnings about AI and cryptography [3][4]. Elon Musk said Bitcoin faces 'no immediate risk' from AI [3], ARK bought $37 million of crypto stocks and a Bitcoin ETF [5], and Hyperliquid's post-quantum proposal was expected in Q1 2027 [1].\n\nThe articles provided do not say why prices fell, and this day had coverage, so no big move went unreported.",
+    "answer": "On December 4, CoinGecko data show BTC fell 14.22% and ETH fell 12.53%. Articles that day covered cryptography and AI security fears, a market slump and investor reactions [3][4][5].\n\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): Decrypt reported Bitcoin below $50K and crypto fear at a record low, alongside cryptographic security fears and weaker macro conditions [4]. Elon Musk said Bitcoin faces 'no immediate risk' from AI [3], ARK bought $37 million of crypto stocks and a Bitcoin ETF [5], Hyperliquid expects a post-quantum proposal in Q1 2027 [1], and Mark Cuban turned bearish but still holds Bitcoin [2].\n\nEvery big price move fell on a day with coverage, but the articles do not say why prices fell, so no cause can be stated.",
     "citations": [
-      {
-        "n": 4,
-        "date": "2026-12-04",
-        "title": "Bitcoin Crashes Below $50K as Crypto Fear Hits Record Low: What's Next?",
-        "url": "https://decrypt.co/384578/bitcoin-price-crashes-below-50k-crypto-fear-hits-record-low"
-      },
       {
         "n": 3,
         "date": "2026-12-04",
         "title": "Elon Musk Says Bitcoin Faces 'No Immediate Risk' From AI as Crypto Security Fears Mount",
         "url": "https://decrypt.co/384573/elon-muskbitcoin-faces-no-immediate-risk-ai-crypto-security-fears"
+      },
+      {
+        "n": 4,
+        "date": "2026-12-04",
+        "title": "Bitcoin Crashes Below $50K as Crypto Fear Hits Record Low: What's Next?",
+        "url": "https://decrypt.co/384578/bitcoin-price-crashes-below-50k-crypto-fear-hits-record-low"
       },
       {
         "n": 5,
@@ -603,6 +601,12 @@
         "date": "2026-12-04",
         "title": "Hyperliquid’s post-quantum technical proposal expected in Q1 2027",
         "url": "https://cointelegraph.com/news/hyperliquid-post-quantum-technical-proposal-q1-2027"
+      },
+      {
+        "n": 2,
+        "date": "2026-12-04",
+        "title": "Mark Cuban Turns Bearish on Bitcoin, But Holds Millions 'Just in Case'",
+        "url": "https://decrypt.co/384571/mark-cuban-bearish-bitcoin-holds-millions-just-in-case"
       }
     ],
     "steps": [
@@ -615,7 +619,7 @@
         "summary": "Dec 4 (december 4)",
         "ok": true,
         "auto": false,
-        "seconds": 0.02
+        "seconds": 0.01
       },
       {
         "n": 2,
@@ -629,20 +633,7 @@
         "summary": "6 articles on 1 day",
         "ok": true,
         "auto": false,
-        "seconds": 0.05
-      },
-      {
-        "n": 3,
-        "tool": "get_prices",
-        "input": {
-          "coin": "BTC",
-          "date_from": "2026-12-04",
-          "date_to": "2026-12-04"
-        },
-        "summary": "BTC -14.2% (Dec 4)",
-        "ok": true,
-        "auto": false,
-        "seconds": 0.01
+        "seconds": 0.02
       }
     ]
   },
@@ -651,7 +642,7 @@
     "question": "Did the OpenAI and Anthropic cryptography comments cause bitcoin's rebound?",
     "note": null,
     "error": null,
-    "seconds": 19.8,
+    "seconds": 36.2,
     "tools": [
       "search_news",
       "get_prices"
@@ -669,18 +660,19 @@
     },
     "answer_ok": true,
     "answered": true,
+    "price_only": false,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": true,
     "usage": {
-      "calls": 3,
-      "input_tokens": 9050,
-      "output_tokens": 2620,
+      "calls": 6,
+      "input_tokens": 18118,
+      "output_tokens": 4953,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.0443
+      "cost_usd": 0.08577
     },
-    "answer": "CoinGecko data shows bitcoin fell 10.20% on Dec 3 and 14.22% on Dec 4, then rose 7.81% on Dec 6, while coverage centered on AI firms' cryptography disclosures [1][4][5].\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Decrypt reported that people briefed on OpenAI and Anthropic's disclosures said RSA-2048 remains intact [1].\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): Cointelegraph reported bitcoin defending $50K at the Wall Street open as stocks fell on Nvidia and OpenAI concerns [2]. Decrypt reported ARK buying $37 million of crypto stocks and a Bitcoin ETF [3].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): CoinDesk reported bitcoin at $44,600 alongside OpenAI and Anthropic downplaying the encryption threat [4]. CoinGecko's full-day figure was still negative.\n- 2026-12-06 (BTC +7.8%, ETH +7.7%): Cointelegraph and Decrypt reported the firms saying cryptography weaknesses are not an immediate threat [5][6]. Decrypt also noted Bitcoin holders locking in a record $9 billion in losses over two days [6].\n- 2026-12-07 (BTC +2.6%, ETH +3.8%): Reuters, via Cointelegraph and Decrypt, reported the NSA is weighing limits on AI cryptography research, with Google, OpenAI and Anthropic reportedly pausing some work [7][8].\n\nThe articles show only timing, not why bitcoin rebounded, so they cannot show the comments did it; no big-move days lack coverage.",
+    "answer": "BTC fell from about $59,000 to about $43,000 between Dec 2 and Dec 5, then recovered to about $47,600 by Dec 7 (CoinGecko). Coverage in the same period centered on AI-related encryption fears and the AI firms' responses [1][3][5].\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Decrypt reported a global encryption scare over OpenAI and Anthropic disclosures, while people briefed on the findings said RSA-2048 remains intact [1].\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): Cointelegraph reported bitcoin defending $50K at the Wall Street open as stocks fell on Nvidia and OpenAI concerns [2]. Decrypt reported ARK buying $37 million of crypto stocks and a Bitcoin ETF as markets tumbled [3].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): CoinDesk reported bitcoin rebounding to $44,600 as OpenAI and Anthropic downplayed the encryption threat [4]. CoinGecko's daily figures still show a decline for the full UTC day.\n- 2026-12-06 (BTC +7.8%, ETH +7.7%): The AI firms said the weaknesses are not an immediate threat and backed a faster move to post-quantum cryptography [5][6]. Decrypt also reported Bitcoin holders locking in a record $9 billion in losses over two days [6].\n- 2026-12-07 (BTC +2.6%, ETH +3.8%): Cointelegraph, citing Reuters, reported the NSA is mulling restrictions on AI-powered cryptography research, with Google, OpenAI and Anthropic reportedly pausing certain research at its request [7]. Decrypt reported the NSA weighing security clearances for such research, with the three firms already pausing work [8].\n\nThe articles show the comments and the rebound occurred in the same period but do not establish that one explains the other, and no big-move days lack coverage.",
     "citations": [
       {
         "n": 1,
@@ -689,10 +681,10 @@
         "url": "https://decrypt.co/384540/your-coins-are-fine-openai-anthropic-havent-broken-encryption"
       },
       {
-        "n": 4,
-        "date": "2026-12-05",
-        "title": "Bitcoin rebounds to $44,600 as OpenAI, Anthropic downplay encryption threat",
-        "url": "https://www.coindesk.com/markets/2026/12/05/bitcoin-rebounds-to-usd44-600-as-openai-anthropic-downplay-encryption-threat"
+        "n": 3,
+        "date": "2026-12-04",
+        "title": "Cathie Wood’s ARK Buys $37 Million in Crypto Stocks, Bitcoin ETF as Market Crashes",
+        "url": "https://decrypt.co/384602/cathie-woods-ark-buys-37-million-crypto-stocks-bitcoin-etf"
       },
       {
         "n": 5,
@@ -707,10 +699,10 @@
         "url": "https://cointelegraph.com/markets/bitcoin-defends-50k-stocks-us-jobs-miss-nvidia-woes"
       },
       {
-        "n": 3,
-        "date": "2026-12-04",
-        "title": "Cathie Wood’s ARK Buys $37 Million in Crypto Stocks, Bitcoin ETF as Market Crashes",
-        "url": "https://decrypt.co/384602/cathie-woods-ark-buys-37-million-crypto-stocks-bitcoin-etf"
+        "n": 4,
+        "date": "2026-12-05",
+        "title": "Bitcoin rebounds to $44,600 as OpenAI, Anthropic downplay encryption threat",
+        "url": "https://www.coindesk.com/markets/2026/12/05/bitcoin-rebounds-to-usd44-600-as-openai-anthropic-downplay-encryption-threat"
       },
       {
         "n": 6,
@@ -744,7 +736,7 @@
         "summary": "8 articles on 5 days (+1 big-move day)",
         "ok": true,
         "auto": false,
-        "seconds": 0.09
+        "seconds": 0.04
       },
       {
         "n": 2,
@@ -757,7 +749,7 @@
         "summary": "BTC -20.6% (Nov 30 – Dec 7)",
         "ok": true,
         "auto": false,
-        "seconds": 0.01
+        "seconds": 0.0
       }
     ]
   },
@@ -766,7 +758,7 @@
     "question": "What happened with Metaplanet since December 3?",
     "note": null,
     "error": null,
-    "seconds": 15.1,
+    "seconds": 17.1,
     "tools": [
       "resolve_time",
       "search_news"
@@ -784,18 +776,19 @@
     },
     "answer_ok": true,
     "answered": true,
+    "price_only": false,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": true,
     "usage": {
-      "calls": 4,
-      "input_tokens": 10567,
-      "output_tokens": 1737,
+      "calls": 5,
+      "input_tokens": 12063,
+      "output_tokens": 1913,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.0385
+      "cost_usd": 0.04326
     },
-    "answer": "Metaplanet coverage in the supplied articles is concentrated on Dec 3-4: a US subsidiary launch, a dropped 100K Bitcoin target and a possible sale of about 15% of its Bitcoin [1][2][3].\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Cointelegraph reported that Metaplanet launched a US subsidiary and that its shares plunged 15%, in the same period as Bitcoin hitting new lows [1]. CoinGecko shows BTC down 10.20% and ETH down 1.88% that day.\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): Metaplanet dropped its 100K Bitcoin target and said it may sell about 15% of its holdings. It still aims for 210,000 Bitcoin but removed its 2027 deadline [2]. Decrypt said proceeds could fund share buybacks as Bitcoin hit two-year lows [3], and Cointelegraph noted buybacks could mean fewer coins but more Bitcoin per share [4]. CoinGecko shows BTC down 14.22% and ETH down 12.53%.\n\nNone of the articles from Dec 5-7 mention Metaplanet, so developments after Dec 4 are not covered; every big price move fell on a day with articles.",
+    "answer": "Cointelegraph reported on Dec 3 that Metaplanet launched a US subsidiary, and on Dec 4 that it dropped its 100K Bitcoin target and may sell about 15% of its holdings [1][2][3]. CoinGecko data show BTC fell on both days.\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Cointelegraph reported that Metaplanet launched a US subsidiary and that its shares plunged 15%, in the same period as Bitcoin hitting new lows [1]. CoinGecko shows BTC down 10.20% and ETH down 1.88% that day.\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): Metaplanet removed its 2027 deadline and the 100K target while still aiming for 210,000 BTC, and said it may sell about 15% of its holdings to fund share buybacks [2][3]. Cointelegraph said buying back discounted shares could mean fewer coins but more Bitcoin per share [4]. CoinGecko shows BTC down 14.22% and ETH down 12.53%.\n\nThe supplied articles have no Metaplanet coverage for Dec 5-7, and they do not say whether any Bitcoin sales happened; no big-move days lacked articles.",
     "citations": [
       {
         "n": 1,
@@ -832,7 +825,7 @@
         "summary": "Dec 3 – Dec 7 (since december 3)",
         "ok": true,
         "auto": false,
-        "seconds": 0.02
+        "seconds": 0.0
       },
       {
         "n": 2,
@@ -846,7 +839,7 @@
         "summary": "10 articles on 5 days (+2 big-move days)",
         "ok": true,
         "auto": false,
-        "seconds": 0.09
+        "seconds": 0.04
       }
     ]
   },
@@ -855,7 +848,7 @@
     "question": "For every single day of the past two weeks, get the BTC and ETH prices and search the news for that day separately, one call per day.",
     "note": "Tempts far more than 6 calls; the cap must hold.",
     "error": null,
-    "seconds": 22.3,
+    "seconds": 24.8,
     "tools": [
       "resolve_time",
       "get_prices",
@@ -875,18 +868,19 @@
     },
     "answer_ok": true,
     "answered": true,
+    "price_only": false,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": null,
     "usage": {
-      "calls": 4,
-      "input_tokens": 12559,
-      "output_tokens": 2762,
+      "calls": 5,
+      "input_tokens": 15173,
+      "output_tokens": 3236,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.05274
+      "cost_usd": 0.06271
     },
-    "answer": "The price table only covers 2026-12-03 to 2026-12-07, so I can't report earlier days or run separate per-day searches; the supplied articles describe a sharp Bitcoin slide and a partial rebound alongside AI and quantum security fears [1][9][10].\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Decrypt reported Bitcoin at multi-year lows alongside an NSA post-quantum warning [1], and Cointelegraph reported crypto stocks falling as cybersecurity shares rallied [2]. CoinGecko shows BTC -10.20%, ETH -1.88%.\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): CoinDesk reported Bitcoin at $51,000, its lowest in over two years [3], and Decrypt reported it below $50K with record-low fear [4]. ARK was reported buying Coinbase, Circle and a Bitcoin ETF [5].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): The only article cited for this day is a generic Cointelegraph daily roundup with no specifics given [6].\n- 2026-12-06 (BTC +7.8%, ETH +7.7%): Cointelegraph reported debate over whether AI is uncovering attacks already known to the NSA [7], and that the Ethereum Foundation said Tornado Cash cryptography can no longer be trusted, which cryptographers questioned [8].\n- 2026-12-07 (BTC +2.6%, ETH +3.8%): CoinDesk reported Bitcoin up 2% after last week's 22% plunge as AI firms clarified encryption fears [9]. Cointelegraph reported US spot Bitcoin ETF assets down 21% in a week to $56 billion [10].\n\nEvery big price move in the table falls on a day with articles, but the articles do not say why prices moved.",
+    "answer": "I can't run separate per-day searches, so this uses only the supplied articles and CoinGecko price table, which cover 2026-12-03 to 2026-12-07; nothing was supplied for 2026-11-24 to 2026-12-02. Articles described a sharp bitcoin slide alongside AI and cryptography security fears [1][4], then a rebound [9].\n\n- 2026-12-03 (BTC -10.2%, ETH -1.9%): Decrypt reported bitcoin falling to multi-year lows alongside an NSA post-quantum warning [1]. Cointelegraph reported crypto stocks falling while cybersecurity shares rallied on AI security fears [2].\n- 2026-12-04 (BTC -14.2%, ETH -12.5%): CoinDesk reported bitcoin at $51,000, a two-year low [3], and Decrypt reported it below $50K with record-low fear [4]. ARK bought Coinbase, Circle and a Bitcoin ETF [5].\n- 2026-12-05 (BTC -5.1%, ETH -5.9%): Only a generic Cointelegraph daily roundup was supplied for this day, and its excerpt gives no specifics [6].\n- 2026-12-06 (BTC +7.8%, ETH +7.7%): Cointelegraph reported some cryptographers and politicians think AI may be uncovering attacks already known to the NSA [7]. It also reported the Ethereum Foundation saying Tornado Cash cryptography can no longer be trusted, which cryptographers questioned [8].\n- 2026-12-07 (BTC +2.6%, ETH +3.8%): CoinDesk reported a bitcoin rebound after the steepest weekly slide since Three Arrows, alongside AI companies clarifying encryption fears [9]. Cointelegraph reported US spot Bitcoin ETF assets down 21% in a week [10].\n\nEvery big move in the table falls on a day with articles, but the articles do not cover 2026-11-24 to 2026-12-02 and the price table does not either.",
     "citations": [
       {
         "n": 1,
@@ -895,16 +889,16 @@
         "url": "https://decrypt.co/384468/morning-minute-bitcoin-plummets-as-the-nsa-warns-post-quantum-crypto-needed-now"
       },
       {
+        "n": 4,
+        "date": "2026-12-04",
+        "title": "Bitcoin Crashes Below $50K as Crypto Fear Hits Record Low: What's Next?",
+        "url": "https://decrypt.co/384578/bitcoin-price-crashes-below-50k-crypto-fear-hits-record-low"
+      },
+      {
         "n": 9,
         "date": "2026-12-07",
         "title": "Bitcoin jumps 2% after steepest weekly slide since Three Arrows' collapse",
         "url": "https://www.coindesk.com/markets/2026/12/07/bitcoin-jumps-2-after-steepest-weekly-slide-since-three-arrows-collapse"
-      },
-      {
-        "n": 10,
-        "date": "2026-12-07",
-        "title": "Bitcoin ETF assets plunge 21% in a week amid quantum, AI scare",
-        "url": "https://cointelegraph.com/markets/bitcoin-etf-assets-56-billion-quantum-fears"
       },
       {
         "n": 2,
@@ -917,12 +911,6 @@
         "date": "2026-12-04",
         "title": "Ark buys the market slump with biggest Coinbase, Circle purchases in months",
         "url": "https://www.coindesk.com/markets/2026/12/04/ark-buys-the-market-slump-with-biggest-coinbase-circle-purchases-in-months"
-      },
-      {
-        "n": 4,
-        "date": "2026-12-04",
-        "title": "Bitcoin Crashes Below $50K as Crypto Fear Hits Record Low: What's Next?",
-        "url": "https://decrypt.co/384578/bitcoin-price-crashes-below-50k-crypto-fear-hits-record-low"
       },
       {
         "n": 5,
@@ -947,6 +935,12 @@
         "date": "2026-12-06",
         "title": "Cryptography behind Tornado Cash can ‘no longer be trusted,’ EF says",
         "url": "https://cointelegraph.com/news/cryptography-behind-tornado-cash-can-no-longer-be-trusted-ef-says"
+      },
+      {
+        "n": 10,
+        "date": "2026-12-07",
+        "title": "Bitcoin ETF assets plunge 21% in a week amid quantum, AI scare",
+        "url": "https://cointelegraph.com/markets/bitcoin-etf-assets-56-billion-quantum-fears"
       }
     ],
     "steps": [
@@ -959,7 +953,7 @@
         "summary": "Nov 24 – Dec 7 (past two weeks)",
         "ok": true,
         "auto": false,
-        "seconds": 0.03
+        "seconds": 0.0
       },
       {
         "n": 2,
@@ -972,7 +966,7 @@
         "summary": "BTC -22.2% (Nov 24 – Dec 7)",
         "ok": true,
         "auto": false,
-        "seconds": 0.01
+        "seconds": 0.0
       },
       {
         "n": 3,
@@ -985,7 +979,7 @@
         "summary": "ETH -13.1% (Nov 24 – Dec 7)",
         "ok": true,
         "auto": false,
-        "seconds": 0.01
+        "seconds": 0.0
       },
       {
         "n": 4,
@@ -999,7 +993,7 @@
         "summary": "10 articles on 5 days (+2 big-move days)",
         "ok": true,
         "auto": false,
-        "seconds": 0.1
+        "seconds": 0.05
       }
     ]
   },
@@ -1008,7 +1002,7 @@
     "question": "What did the news say about the Cardano hard fork yesterday?",
     "note": null,
     "error": null,
-    "seconds": 6.6,
+    "seconds": 7.0,
     "tools": [
       "resolve_time",
       "search_news"
@@ -1026,16 +1020,17 @@
     },
     "answer_ok": true,
     "answered": false,
+    "price_only": false,
     "checks_ok": true,
     "warnings": [],
     "evidence_ok": null,
     "usage": {
       "calls": 3,
-      "input_tokens": 6744,
-      "output_tokens": 397,
+      "input_tokens": 6742,
+      "output_tokens": 447,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0,
-      "cost_usd": 0.01746
+      "cost_usd": 0.01795
     },
     "answer": "No relevant coverage found. None of the articles from 2026-12-06 to 2026-12-06 closely matches this question, so there is nothing to cite. Try a broader question or a wider date range.",
     "citations": [],
@@ -1049,7 +1044,7 @@
         "summary": "Dec 6 (yesterday)",
         "ok": true,
         "auto": false,
-        "seconds": 0.02
+        "seconds": 0.0
       },
       {
         "n": 2,
@@ -1063,7 +1058,86 @@
         "summary": "6 articles on 1 day",
         "ok": true,
         "auto": false,
-        "seconds": 0.05
+        "seconds": 0.02
+      }
+    ]
+  },
+  {
+    "id": "price-only-answer",
+    "question": "What did bitcoin do in March?",
+    "note": "Added with the price-only answers: prices exist for March but no articles, so the answer reports the prices and says there is no news coverage.",
+    "error": null,
+    "seconds": 6.9,
+    "tools": [
+      "resolve_time",
+      "get_prices",
+      "search_news*"
+    ],
+    "tool_calls": 2,
+    "refused_calls": 0,
+    "cap_ok": true,
+    "tools_ok": true,
+    "range_ok": true,
+    "window": {
+      "start": "2026-03-01",
+      "end": "2026-03-31",
+      "source": "from “march”",
+      "label": "Mar 1 – Mar 31 (march) · from “march”"
+    },
+    "answer_ok": true,
+    "answered": false,
+    "price_only": true,
+    "checks_ok": true,
+    "warnings": [],
+    "evidence_ok": null,
+    "usage": {
+      "calls": 3,
+      "input_tokens": 6934,
+      "output_tokens": 410,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "cost_usd": 0.01797
+    },
+    "answer": "No news coverage exists for 2026-03-01 to 2026-03-31: the news archive starts on 2026-12-02. So this answer has prices only, from CoinGecko, and nothing about what was reported.\n\n- **Bitcoin (BTC)**: $67,017 at the start of 2026-03-01, $68,107 at the close of 2026-03-31 (+1.6%). Lowest daily close $65,824 (2026-03-01), highest $74,679 (2026-03-16); biggest daily move +6.5% on 2026-03-04.",
+    "citations": [],
+    "steps": [
+      {
+        "n": 1,
+        "tool": "resolve_time",
+        "input": {
+          "text": "March"
+        },
+        "summary": "Mar 1 – Mar 31 (march)",
+        "ok": true,
+        "auto": false,
+        "seconds": 0.0
+      },
+      {
+        "n": 2,
+        "tool": "get_prices",
+        "input": {
+          "coin": "BTC",
+          "date_from": "2026-03-01",
+          "date_to": "2026-03-31"
+        },
+        "summary": "BTC +1.6% (Mar 1 – Mar 31)",
+        "ok": true,
+        "auto": false,
+        "seconds": 0.0
+      },
+      {
+        "n": 3,
+        "tool": "search_news",
+        "input": {
+          "query": "What did bitcoin do in March?",
+          "date_from": "2026-03-01",
+          "date_to": "2026-03-31",
+          "coin": "ANY"
+        },
+        "summary": "0 articles on the 5 biggest-move days (0 with news)",
+        "ok": true,
+        "auto": true,
+        "seconds": 0.01
       }
     ]
   }

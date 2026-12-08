@@ -94,7 +94,8 @@ The tests cover deduplication, RRF fusion, date filtering, the answer checks (ca
 words, citation numbers), structured answers (validation, retry, plain-text
 fallback), the frozen eval fixtures, the SQLite store, incremental ingest (fake
 feeds and CoinGecko), the JSON migration (the database must search exactly like the
-old JSON index), time phrases, the agent's tools, the research loop with Claude
+old JSON index), time phrases, the agent's tools, the claim verifier (verdicts, one
+revision at most, failures), the research loop with Claude
 stubbed (tool choice, the 6-call cap, fallbacks, cost accounting), and a Streamlit smoke test that loads `app.py`
 and fails on any exception in the page. They make no network or Claude calls and
 don't load the embedding model.
@@ -154,6 +155,13 @@ At about 30 articles a day the database grows roughly 15–20 MB a year.
 2. **Answer.** `answer.compose()` writes the structured answer from the articles the
    tools returned, with every existing check. Claude can only cite articles a tool
    actually found.
+3. **Claim check** (`verify.py`). Every cited sentence is sent, with the articles it
+   cites, to a separate Claude call that labels it supported, partial (a number,
+   name, date, source or degree of certainty is missing or overstated) or unsupported.
+   If any claim fails, the answer gets one revision: the same prompt plus the draft and
+   the findings, parsed and checked as usual, verified again, and kept only if it
+   scores better. There is never a second revision. Each timeline card shows the worst
+   verdict for its day (reasons on hover); the checks panel lists every flagged claim.
 
 A time phrase in the question overrides the date picker; the page shows the range
 used and where it came from under the headline, and an "Agent steps" list in the
@@ -289,6 +297,25 @@ What the numbers say:
   has articles, none of them relevant, still gets the plain "no coverage" reply.
 
 Full output: `evals/time_results.md`, `evals/agent_answers.json`.
+
+### Claim verifier (`evals/verifier_eval.py`)
+
+15 drafts on real fixture articles: 10 with one planted error each (wrong number,
+entity, date or amount, a fabricated detail, overstated certainty, a reversed
+meaning, a wrong citation, a wrong attribution, an exaggeration) and 5 clean ones.
+
+| Measure | First prompt | Final prompt |
+|---|---|---|
+| Planted errors caught | 10/10 | 10/10 (9 unsupported, 1 partial) |
+| Correct claims marked unsupported | 0/36 | 0/36 |
+| Correct claims marked partial | 9/36 | 4/36 |
+| Time / cost per check | 2.3 s / $0.0034 | 2.3 s / $0.0037 |
+
+The first prompt marked broad overview sentences "partial"; the final one counts the
+headline as part of the article and keeps "partial" for a specific detail. The drafts
+were written for this eval and the prompt was tuned on them, so these numbers are
+optimistic. In the agent eval, the check and its revisions add about 12 s and $0.02
+per answered question: 3 of 7 answers got a revision, which roughly doubles their time.
 
 ## Example: the guardrail rewriting a causal claim
 
