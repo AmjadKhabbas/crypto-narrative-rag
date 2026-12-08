@@ -94,7 +94,8 @@ The tests cover deduplication, RRF fusion, date filtering, the answer checks (ca
 words, citation numbers), structured answers (validation, retry, plain-text
 fallback), the frozen eval fixtures, the SQLite store, incremental ingest (fake
 feeds and CoinGecko), the JSON migration (the database must search exactly like the
-old JSON index), time phrases, the agent's tools, the research loop with Claude
+old JSON index), time phrases, the agent's tools, the claim verifier (verdicts, one
+revision at most, failures), the research loop with Claude
 stubbed (tool choice, the 6-call cap, fallbacks, cost accounting), and a Streamlit smoke test that loads `app.py`
 and fails on any exception in the page. They make no network or Claude calls and
 don't load the embedding model.
@@ -143,13 +144,24 @@ At about 30 articles a day the database grows roughly 15–20 MB a year.
      a short "this week" is labelled, e.g. "Dec 7 (week so far: 1 day)".
    - `search_news(query, date_from, date_to, coin)`: hybrid search, optionally
      limited to articles that mention BTC or ETH. For ranges over 10 days it searches
-     the 5 biggest-move days, 3 articles each, so long ranges aren't just "top 6".
+     the 5 biggest-move days, 3 articles each, so long ranges aren't just "top 6". For
+     shorter ranges it takes the top 6, then also searches every day with a move of 5%
+     or more that has articles but wasn't in the top 6 (`evals/coverage_eval.py`:
+     big-move days covered went from 17/23 to 22/23; the one left is a day with no
+     ether articles, searched with the ETH filter).
    - `get_prices`, `biggest_moves`: CoinGecko daily data from the database.
    - `find_event(description)`: searches the whole archive and returns the likeliest
      days with evidence, for questions like "when did Trump Media get a margin call?".
 2. **Answer.** `answer.compose()` writes the structured answer from the articles the
    tools returned, with every existing check. Claude can only cite articles a tool
    actually found.
+3. **Claim check** (`verify.py`). Every cited sentence is sent, with the articles it
+   cites, to a separate Claude call that labels it supported, partial (a number,
+   name, date, source or degree of certainty is missing or overstated) or unsupported.
+   If any claim fails, the answer gets one revision: the same prompt plus the draft and
+   the findings, parsed and checked as usual, verified again, and kept only if it
+   scores better. There is never a second revision. Each timeline card shows the worst
+   verdict for its day (reasons on hover); the checks panel lists every flagged claim.
 
 A time phrase in the question overrides the date picker; the page shows the range
 used and where it came from under the headline, and an "Agent steps" list in the
@@ -277,11 +289,56 @@ What the numbers say:
 - **The cap was never hit live.** Even the question built to tempt one call per day
   used 4. The cap is covered by unit tests with a scripted Claude instead.
 - **The agent is slower:** 16.4 s per question against 9.9 s for the direct path.
-- **Price-only questions get "no coverage".** "How much did ether fall in November?"
-  called `get_prices` correctly, but there are no articles before Dec 2, so the
-  answer stage stops at the no-coverage cutoff.
+- **Price-only questions got "no coverage"** in this first run: "How much did ether
+  fall in November?" called `get_prices` correctly, but there are no articles before
+  Dec 2. Now fixed: when a range has prices but not one article, the answer reports
+  the CoinGecko figures (start, close, %, lowest and highest close, biggest daily move)
+  and opens with "No news coverage exists for …", without calling Claude. A range that
+  has articles, none of them relevant, still gets the plain "no coverage" reply.
 
 Full output: `evals/time_results.md`, `evals/agent_answers.json`.
+
+### Claim verifier (`evals/verifier_eval.py`)
+
+15 drafts on real fixture articles: 10 with one planted error each (wrong number,
+entity, date or amount, a fabricated detail, overstated certainty, a reversed
+meaning, a wrong citation, a wrong attribution, an exaggeration) and 5 clean ones.
+
+| Measure | First prompt | Final prompt |
+|---|---|---|
+| Planted errors caught | 10/10 | 10/10 (9 unsupported, 1 partial) |
+| Correct claims marked unsupported | 0/36 | 0/36 |
+| Correct claims marked partial | 9/36 | 4/36 |
+| Time / cost per check | 2.3 s / $0.0034 | 2.3 s / $0.0037 |
+
+The first prompt marked broad overview sentences "partial"; the final one counts the
+headline as part of the article and keeps "partial" for a specific detail. The drafts
+were written for this eval and the prompt was tuned on them, so these numbers are
+optimistic. In the agent eval, the check and its revisions add about 12 s and $0.02
+per answered question: 3 of 7 answers got a revision, which roughly doubles their time.
+
+### Where the agent's time goes
+
+Each Claude call is timed and labelled by stage; `evals/time_eval.py` prints the
+breakdown. The search index and embedding model are loaded once before timing
+(27 s on this laptop: in the app that is the first question after startup).
+
+| Stage (mean per question, 11 questions) | Before | After |
+|---|---|---|
+| research (Claude turns choosing tools) | 8.3 s (2.8 turns) | 6.6 s (2.8 turns) |
+| answer | 6.7 s | 6.1 s |
+| claim check | 4.8 s | 3.9 s |
+| revision | 4.5 s | 4.5 s |
+| tools, search, app | 0.1 s | 0.1 s |
+| **total** | **24.3 s, $0.057** | **21.1 s, $0.053** |
+
+Change kept: research thinking effort medium → low. A prompt line asking for
+independent tool calls in the same turn stayed in but did not reduce the turns. The
+answer and check stages did not change, so their difference is run-to-run noise.
+Every check matched the baseline except week-so-far, a search outside the resolved
+range that failed before this change too; it is fixed separately (search_news now
+stays inside the resolved range). Revisions are the next target: 5 of 7 checked
+answers got one, every time for "partial" claims only.
 
 ## Example: the guardrail rewriting a causal claim
 
@@ -323,11 +380,6 @@ The same thing happened with a Cointelegraph summary saying bitcoin's plunge
 
 ## Limitations
 
-- **Short ranges can miss a big-move day.** For 10 days or less, `search_news` takes
-  the top 6 articles overall. Asked about last week, it returned Dec 3–5 and missed
-  Dec 6 (+7.8%), although that day has 12 articles.
-- **Price-only questions end in "no coverage"** when the range has no articles, even
-  though the agent fetched the prices.
 
 - **The published database is public.** The release asset of a public repo can be
   downloaded by anyone, so it republishes the feeds' summaries alongside links.

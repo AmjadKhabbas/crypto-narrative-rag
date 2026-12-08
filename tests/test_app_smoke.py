@@ -172,3 +172,20 @@ def test_agent_failure_falls_back_to_the_direct_path(fake_env, monkeypatch):
     _assert_clean(at)
     assert at.session_state["result"]["structured"] is not None
     assert "single search" in _html(at)
+
+
+def test_claim_verdicts_render_on_cards_and_in_the_checks(fake_env):
+    fake_env.judge = lambda text: "partial" if "staking" in text else "supported"
+    at = _ask_example(AppTest.from_file(APP, default_timeout=TIMEOUT).run(), fake_env)
+    _assert_clean(at)
+    page = _html(at)
+    assert "Claims vs sources" in page
+    assert 'cnr-verdict partial' in page and 'cnr-verdict supported' in page
+    assert "1 partly supported" in page
+
+
+def test_unavailable_claim_check_is_shown(fake_env):
+    fake_env.verifier_error = "Anthropic API error 529: overloaded"
+    at = _ask_example(AppTest.from_file(APP, default_timeout=TIMEOUT).run(), fake_env)
+    _assert_clean(at)
+    assert "Claim check unavailable" in _html(at)

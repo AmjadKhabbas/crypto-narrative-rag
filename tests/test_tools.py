@@ -111,3 +111,48 @@ def test_schemas_match_the_functions():
     for s in tools.TOOL_SCHEMAS:
         assert s["strict"] and s["input_schema"]["additionalProperties"] is False
         assert set(s["input_schema"]["required"]) == set(s["input_schema"]["properties"])
+
+
+def test_short_ranges_also_cover_big_move_days_the_top_results_missed(ctx, fake_env, monkeypatch):
+    # Put an unrelated-looking article on the -7% day; with k=1 the top result is elsewhere.
+    from datetime import UTC, datetime, time
+
+    from tests.conftest import fake_search
+    day3 = datetime.combine(fake_env.today - timedelta(days=3), time(9, 0), UTC)
+    extra = {"title": "Miners shut rigs as hashprice slides", "source": "CoinDesk",
+             "url": "https://example.com/miners", "published": day3.isoformat(), "published_dt": day3,
+             "text": "Miners shut rigs as hashprice slides. Bitcoin miners react."}
+    monkeypatch.setattr(tools, "retrieve", fake_search(fake_env.docs + [extra]))
+    monkeypatch.setattr(tools, "_articles_per_day", lambda: {fake_env.day(3): 1, fake_env.day(1): 1,
+                                                              fake_env.day(2): 1, fake_env.day(4): 1})
+    monkeypatch.setattr(tools, "SEARCH_K", 1)
+    result, summary = run(ctx, "search_news", query="ETF outflows", date_from=fake_env.day(7),
+                          date_to=fake_env.day(0), coin="ANY")
+    days = {a["published"][:10] for a in result["articles"]}
+    assert fake_env.day(1) in days                       # the top result
+    assert fake_env.day(3) in days                       # BTC -7.0% that day: added
+    assert result["added_big_move_days"] == [fake_env.day(3)]
+    assert "big-move day" in summary
+
+
+def test_short_ranges_skip_big_move_days_with_no_articles(ctx, fake_env, monkeypatch):
+    monkeypatch.setattr(tools, "SEARCH_K", 1)
+    result, _ = run(ctx, "search_news", query="ETF outflows", date_from=fake_env.day(7),
+                    date_to=fake_env.day(0), coin="ANY")
+    assert result.get("added_big_move_days", []) == []  # day 3 has no articles: nothing to add
+
+
+def test_search_news_stays_inside_the_resolved_time_range(ctx, fake_env):
+    run(ctx, "resolve_time", text="what happened yesterday?")
+    result, summary = run(ctx, "search_news", query="bitcoin", date_from=fake_env.day(7),
+                          date_to=fake_env.day(0), coin="ANY")
+    assert (result["date_from"], result["date_to"]) == (fake_env.day(1), fake_env.day(1))
+    assert {a["published"][:10] for a in result["articles"]} == {fake_env.day(1)}
+    assert "narrowed to" in result["note"] and "yesterday" in result["note"]
+
+
+def test_search_news_keeps_its_range_without_a_resolved_phrase(ctx, fake_env):
+    result, _ = run(ctx, "search_news", query="bitcoin", date_from=fake_env.day(7), date_to=fake_env.day(0),
+                    coin="ANY")
+    assert (result["date_from"], result["date_to"]) == (fake_env.day(7), fake_env.day(0))
+    assert "narrowed" not in result.get("note", "")

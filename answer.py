@@ -14,6 +14,13 @@ answer(question, date_from=None, date_to=None) -> {
     "structured": {intro, days: [{date, btc_pct, eth_pct, summary, note, citations, gap}],
                   closing}, or None for no-coverage, declined and plain-text answers,
     "biggest_down_day": date of BTC's largest daily fall in the window, or None,
+    "price_only": True when the range has prices but the archive has no articles in it:
+                  the answer reports the CoinGecko figures and says no news coverage
+                  exists (Claude not called),
+    "price_summary": {coin: {start, end, open_usd, close_usd, change_pct, low, high,
+                  biggest_move}} for price-only answers,
+    "verification": each cited claim checked against its articles by a second Claude
+                  call, with at most one revision (see verify.py); None when not run,
 }
 
 Claude returns JSON (structured outputs). If it is invalid twice, the answer falls
@@ -36,11 +43,13 @@ from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from time import perf_counter
 
 import anthropic
 from dotenv import load_dotenv
 
 import store
+import verify
 from retrieve import _to_datetime, load_index, retrieve
 
 log = logging.getLogger("answer")
@@ -53,6 +62,7 @@ TOP_K = 8
 MIN_RAW_SIM = 0.3          # below this, nothing retrieved is relevant enough to answer from
 BIG_MOVE_PCT = 5.0         # a daily move at least this large (either way) counts as big
 DEFAULT_DAYS = 7
+VERIFY_CLAIMS = True       # check each cited claim against its articles (verify.py)
 
 # Causal wording the answer must not use about price moves.
 BANNED_PHRASES = [
@@ -191,6 +201,62 @@ def coverage_gaps(moves: list[dict], start: datetime, end: datetime) -> tuple[li
     )
     gaps = [m for m in moves if abs(m["change_pct"]) >= BIG_MOVE_PCT and per_day[m["date"]] == 0]
     return gaps, per_day
+
+
+# ---------- price-only answers ----------
+
+COIN_NAMES = {"BTC": "Bitcoin", "ETH": "Ether"}
+
+
+def price_summary(moves: list[dict], question: str) -> dict:
+    """Per coin: first open to last close over the range, lowest and highest daily
+    close, biggest daily move. Only the coins the question names (both if neither)."""
+    asked = store.coins_mentioned(question) or list(COIN_NAMES)
+    out = {}
+    for coin in asked:
+        rows = sorted((m for m in moves if m["coin"] == coin), key=lambda m: m["date"])
+        if not rows:
+            continue
+        low = min(rows, key=lambda m: m["close_usd"])
+        high = max(rows, key=lambda m: m["close_usd"])
+        big = max(rows, key=lambda m: abs(m["change_pct"]))
+        out[coin] = {
+            "start": rows[0]["date"], "end": rows[-1]["date"],
+            "open_usd": rows[0]["open_usd"], "close_usd": rows[-1]["close_usd"],
+            "change_pct": round((rows[-1]["close_usd"] / rows[0]["open_usd"] - 1) * 100, 2),
+            "low": {"date": low["date"], "close_usd": low["close_usd"]},
+            "high": {"date": high["date"], "close_usd": high["close_usd"]},
+            "biggest_move": {"date": big["date"], "change_pct": big["change_pct"]},
+        }
+    return out
+
+
+def _archive_span() -> tuple[date, date] | None:
+    docs, _ = load_index()
+    days = [d["published_dt"].date() for d in docs]
+    return (min(days), max(days)) if days else None
+
+
+def price_only_text(summary: dict, start: datetime, end: datetime) -> str:
+    span = _archive_span()
+    if span is None:
+        why = "the news archive is empty"
+    elif end.date() < span[0]:
+        why = f"the news archive starts on {span[0]}"
+    elif start.date() > span[1]:
+        why = f"the latest article in the news archive is from {span[1]}"
+    else:
+        why = "the news archive has no articles in this period"
+    lines = [f"No news coverage exists for {start.date()} to {end.date()}: {why}. "
+             "So this answer has prices only, from CoinGecko, and nothing about what was reported.", ""]
+    for coin, s in summary.items():
+        lines.append(
+            f"- **{COIN_NAMES[coin]} ({coin})**: ${s['open_usd']:,.0f} at the start of {s['start']}, "
+            f"${s['close_usd']:,.0f} at the close of {s['end']} ({s['change_pct']:+.1f}%). "
+            f"Lowest daily close ${s['low']['close_usd']:,.0f} ({s['low']['date']}), highest "
+            f"${s['high']['close_usd']:,.0f} ({s['high']['date']}); biggest daily move "
+            f"{s['biggest_move']['change_pct']:+.1f}% on {s['biggest_move']['date']}.")
+    return "\n".join(lines)
 
 
 # ---------- prompt ----------
@@ -362,6 +428,19 @@ FALLBACK_WARNING = "Structured answer unavailable (invalid JSON twice); showing 
 # USD per million tokens (claude-sonnet-5-5; 5-minute cache writes are 1.25x input).
 PRICE_PER_MTOK = {"input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50}
 _usage: contextvars.ContextVar[list | None] = contextvars.ContextVar("usage", default=None)
+_stage: contextvars.ContextVar[str | None] = contextvars.ContextVar("stage", default=None)
+_last_seconds: contextvars.ContextVar[float] = contextvars.ContextVar("last_seconds", default=0.0)
+
+
+@contextmanager
+def stage(name: str):
+    """Record calls made inside the block under this stage (e.g. the revision, which
+    goes through the answer call)."""
+    token = _stage.set(name)
+    try:
+        yield
+    finally:
+        _stage.reset(token)
 
 
 @contextmanager
@@ -375,19 +454,31 @@ def track_usage():
         _usage.reset(token)
 
 
-def record_usage(response, stage: str) -> None:
+def record_usage(response, stage: str, seconds: float | None = None) -> None:
+    """Add one call's tokens, its time (from messages_create unless given) and its stage."""
     calls, u = _usage.get(), getattr(response, "usage", None)
     if calls is None or u is None:
         return
-    calls.append({"stage": stage, "input": u.input_tokens or 0, "output": u.output_tokens or 0,
+    calls.append({"stage": _stage.get() or stage,
+                  "input": u.input_tokens or 0, "output": u.output_tokens or 0,
                   "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
-                  "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0})
+                  "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0,
+                  "seconds": round(_last_seconds.get() if seconds is None else seconds, 2)})
+
+
+def _cost(calls: list[dict]) -> float:
+    return round(sum(sum(c[k] for c in calls) * PRICE_PER_MTOK[k] for k in PRICE_PER_MTOK) / 1_000_000, 5)
 
 
 def usage_summary(calls: list[dict]) -> dict:
     totals = {k: sum(c[k] for c in calls) for k in PRICE_PER_MTOK}
-    cost = sum(totals[k] * PRICE_PER_MTOK[k] for k in PRICE_PER_MTOK) / 1_000_000
-    return {"calls": len(calls), **{f"{k}_tokens": v for k, v in totals.items()}, "cost_usd": round(cost, 5)}
+    stages = {}
+    for name in dict.fromkeys(c["stage"] for c in calls):
+        mine = [c for c in calls if c["stage"] == name]
+        stages[name] = {"calls": len(mine), "seconds": round(sum(c.get("seconds", 0) for c in mine), 2),
+                        "cost_usd": _cost(mine)}
+    return {"calls": len(calls), **{f"{k}_tokens": v for k, v in totals.items()}, "cost_usd": _cost(calls),
+            "seconds": round(sum(c.get("seconds", 0) for c in calls), 2), "by_stage": stages}
 
 
 def messages_create(**kwargs):
@@ -397,7 +488,10 @@ def messages_create(**kwargs):
         raise RuntimeError("ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key.")
     client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
     try:
-        return client.messages.create(model=MODEL, **kwargs)
+        started = perf_counter()
+        response = client.messages.create(model=MODEL, **kwargs)
+        _last_seconds.set(perf_counter() - started)
+        return response
     except anthropic.AuthenticationError as e:
         raise RuntimeError("Anthropic rejected the API key. Check ANTHROPIC_API_KEY in .env.") from e
     except anthropic.RateLimitError as e:
@@ -459,11 +553,22 @@ def compose(question: str, articles: list[dict], moves: list[dict], start: datet
     gaps, per_day = coverage_gaps(moves, start, end)
     result = {"answer": "", "citations": [], "articles": articles, "price_moves": moves,
               "coverage_gaps": gaps, "warnings": [], "adjustments": [], "model": None,
-              "declined": False, "structured": None, "biggest_down_day": biggest_down_day(moves)}
+              "declined": False, "structured": None, "biggest_down_day": biggest_down_day(moves),
+              "price_only": False, "verification": None}
 
     top_sim = max((a["raw_sim"] for a in articles), default=0.0)
     if top_sim < MIN_RAW_SIM:
-        result["answer"] = NO_COVERAGE.format(start=start.date(), end=end.date())
+        # From the price table, not `moves`: the agent passes only its focus days.
+        range_moves = daily_moves(load_prices(), start, end)
+        full_days = [m for m in range_moves if not m["partial"]] or range_moves
+        if full_days and sum(per_day.values()) == 0:
+            # Prices but not a single article in the range: report the prices instead of
+            # a bare "no coverage", and say plainly that there is no news to go on.
+            summary = price_summary(full_days, question)
+            result.update(price_only=True, price_summary=summary,
+                          answer=price_only_text(summary, start, end))
+        else:
+            result["answer"] = NO_COVERAGE.format(start=start.date(), end=end.date())
         return result
 
     prompt = build_prompt(question, articles, moves, gaps, per_day, start, end)
@@ -482,6 +587,10 @@ def compose(question: str, articles: list[dict], moves: list[dict], start: datet
             break
         except StructuredError as e:
             log.warning("Structured answer, attempt %d of %d: %s", attempt, STRUCTURED_ATTEMPTS, e)
+
+    if structured is not None and VERIFY_CLAIMS:
+        structured, result["adjustments"], result["verification"] = verify_and_revise(
+            prompt, structured, result["adjustments"], articles, moves, gaps, start, end, result["warnings"])
 
     if structured is not None:
         text = render_text(structured)
@@ -521,6 +630,47 @@ def compose(question: str, articles: list[dict], moves: list[dict], start: datet
     result["citations"] = citations
     result["structured"] = structured
     return result
+
+
+def verify_and_revise(prompt: str, structured: dict, adjustments: list[str], articles: list[dict],
+                      moves: list[dict], gaps: list[dict], start: datetime, end: datetime,
+                      warnings: list[str]) -> tuple[dict, list[str], dict]:
+    """Check every cited claim; if any fails, ask for one revision and keep it only if
+    it checks out better. Returns (answer, adjustments, verification)."""
+    started = perf_counter()
+    calls = _usage.get()
+    first_call = len(calls) if calls is not None else 0
+    try:
+        checked = verify.check_claims(verify.claims_of(structured), articles)
+    except RuntimeError as e:
+        log.warning("Claim check failed: %s", e)
+        warnings.append(f"Claim check unavailable: {e}")
+        return structured, adjustments, {"error": str(e), "seconds": round(perf_counter() - started, 1)}
+
+    info = {"revised": False, "revision_tried": False}
+    if verify.score(checked) > 0:
+        info.update(revision_tried=True, before=verify.counts(checked))
+        try:
+            with stage("revision"):
+                raw, stop = call_claude_structured(verify.revision_prompt(prompt, structured, checked))
+            if stop != "end_turn":
+                raise StructuredError(f"revision stopped early ({stop})")
+            revised, revised_adjustments = parse_structured(raw, moves, gaps, start, end)
+            rechecked = verify.check_claims(verify.claims_of(revised), articles)
+            if verify.score(rechecked) < verify.score(checked):
+                structured, adjustments, checked = revised, revised_adjustments, rechecked
+                info["revised"] = True
+        except (StructuredError, RuntimeError) as e:
+            log.warning("Revision discarded: %s", e)
+
+    n = verify.counts(checked)
+    if n["unsupported"] or n["partial"]:
+        warnings.append(f"Claims not supported by their articles: {n['unsupported']} unsupported, "
+                        f"{n['partial']} partial")
+    info.update(claims=checked, counts=n, by_day=verify.by_day(checked),
+                seconds=round(perf_counter() - started, 1),
+                usage=usage_summary(calls[first_call:]) if calls is not None else None)
+    return structured, adjustments, info
 
 
 def main() -> None:

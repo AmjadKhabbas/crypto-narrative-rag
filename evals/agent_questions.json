@@ -30,5 +30,9 @@
    "must_call": ["resolve_time"], "range": ["2026-11-24", "2026-12-07"], "expect_answer": true,
    "note": "Tempts far more than 6 calls; the cap must hold."},
   {"id": "no-coverage", "question": "What did the news say about the Cardano hard fork yesterday?",
-   "must_call": ["resolve_time"], "range": ["2026-12-06", "2026-12-06"], "expect_answer": false}
+   "must_call": ["resolve_time"], "range": ["2026-12-06", "2026-12-06"], "expect_answer": false},
+  {"id": "price-only-answer", "question": "What did bitcoin do in March?",
+   "must_call": ["resolve_time"], "range": ["2026-03-01", "2026-03-31"], "expect_answer": false,
+   "expect_price_only": true,
+   "note": "Added with the price-only answers: prices exist for March but no articles, so the answer reports the prices and says there is no news coverage."}
 ]
