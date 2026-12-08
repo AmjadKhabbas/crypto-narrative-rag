@@ -140,6 +140,17 @@ def tool_resolve_time(ctx: ToolContext, text: str) -> tuple[dict, str]:
 def tool_search_news(ctx: ToolContext, query: str, date_from: str, date_to: str,
                      coin: str) -> tuple[dict, str]:
     a, b = _range(ctx, date_from, date_to)
+    notes = []
+    tr = ctx.time_range
+    if tr is not None:
+        # The answer uses only the resolved range, so articles found outside it would be
+        # dropped: search the overlap (or the resolved range if there is none).
+        lo, hi = max(a, tr.start), min(b, tr.end)
+        lo, hi = (lo, hi) if lo <= hi else (tr.start, tr.end)
+        if (lo, hi) != (a, b):
+            notes.append(f"Asked for {a} to {b}; narrowed to {lo} to {hi}, the range resolved for "
+                         f"“{tr.phrase}”, which is the range the answer covers.")
+            a, b = lo, hi
     coin_filter = _coin(coin, allow_any=True)
     span = (b - a).days + 1
     if span <= LONG_RANGE_DAYS:
@@ -181,7 +192,9 @@ def tool_search_news(ctx: ToolContext, query: str, date_from: str, date_to: str,
         with_news = sum(1 for g in groups if g["articles"])
         summary = f"{found} articles on the {len(top)} biggest-move days ({with_news} with news)"
     if note := _coverage_note(a, b):
-        result["note"] = note
+        notes.append(note)
+    if notes:
+        result["note"] = " ".join(notes)
     return result, summary
 
 

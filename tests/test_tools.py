@@ -140,3 +140,19 @@ def test_short_ranges_skip_big_move_days_with_no_articles(ctx, fake_env, monkeyp
     result, _ = run(ctx, "search_news", query="ETF outflows", date_from=fake_env.day(7),
                     date_to=fake_env.day(0), coin="ANY")
     assert result.get("added_big_move_days", []) == []  # day 3 has no articles: nothing to add
+
+
+def test_search_news_stays_inside_the_resolved_time_range(ctx, fake_env):
+    run(ctx, "resolve_time", text="what happened yesterday?")
+    result, summary = run(ctx, "search_news", query="bitcoin", date_from=fake_env.day(7),
+                          date_to=fake_env.day(0), coin="ANY")
+    assert (result["date_from"], result["date_to"]) == (fake_env.day(1), fake_env.day(1))
+    assert {a["published"][:10] for a in result["articles"]} == {fake_env.day(1)}
+    assert "narrowed to" in result["note"] and "yesterday" in result["note"]
+
+
+def test_search_news_keeps_its_range_without_a_resolved_phrase(ctx, fake_env):
+    result, _ = run(ctx, "search_news", query="bitcoin", date_from=fake_env.day(7), date_to=fake_env.day(0),
+                    coin="ANY")
+    assert (result["date_from"], result["date_to"]) == (fake_env.day(7), fake_env.day(0))
+    assert "narrowed" not in result.get("note", "")
