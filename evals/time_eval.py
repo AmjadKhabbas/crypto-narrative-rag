@@ -10,8 +10,9 @@
 
 Usage (from the project root):
     python evals/time_eval.py --phrases-only    # free
-    python evals/time_eval.py                   # phrases + agent (about $1)
-Writes evals/time_results.md and evals/agent_answers.json (agent runs only).
+    python evals/time_eval.py                   # phrases + agent (about $0.40)
+    python evals/time_eval.py --only prices-only,no-coverage   # a subset; writes nothing
+Writes evals/time_results.md and evals/agent_answers.json (full agent runs only).
 """
 
 from __future__ import annotations
@@ -67,6 +68,17 @@ def use_agent_fixture() -> None:
     answer_module.PRICES_JSON = None
 
 
+def warm_up() -> float:
+    """Load the index and the embedding model once, as the app does at startup, so the
+    first question's time is not mostly model loading. Returns the seconds it took."""
+    started = time.perf_counter()
+    retrieve_module.retrieve("bitcoin", k=1)
+    return time.perf_counter() - started
+
+
+STAGES = ("research", "answer", "verify", "revision")
+
+
 def eval_agent(questions: list[dict]) -> list[dict]:
     rows = []
     default = (TODAY - timedelta(days=answer_module.DEFAULT_DAYS), TODAY)
@@ -92,6 +104,8 @@ def eval_agent(questions: list[dict]) -> list[dict]:
         if "label_has" in q:
             range_ok = bool(range_ok) and q["label_has"] in window["label"]
         answered = r["model"] is not None and not r["declined"]
+        price_only = bool(r.get("price_only"))
+        price_only_ok = None if "expect_price_only" not in q else price_only == q["expect_price_only"]
         problems = [w for w in r["warnings"] if "causal" in w or "do not exist" in w]
         cited_urls = {c["url"] for c in r["citations"]}
         cited_days = {c["date"][:10] for c in r["citations"]}
@@ -107,9 +121,10 @@ def eval_agent(questions: list[dict]) -> list[dict]:
             "tool_calls": r["agent"]["tool_calls"], "refused_calls": r["agent"]["refused_calls"],
             "cap_ok": r["agent"]["tool_calls"] <= agent.MAX_TOOL_CALLS,
             "tools_ok": tools_ok, "range_ok": range_ok, "window": window,
-            "answer_ok": answered == q["expect_answer"], "answered": answered,
+            "answer_ok": answered == q["expect_answer"] and price_only_ok is not False,
+            "answered": answered, "price_only": price_only,
             "checks_ok": not problems, "warnings": r["warnings"], "evidence_ok": evidence_ok,
-            "usage": r["usage"], "answer": r["answer"],
+            "usage": r["usage"], "answer": r["answer"], "verification": r.get("verification"),
             "citations": [{"n": c["n"], "date": c["date"][:10], "title": c["title"], "url": c["url"]}
                           for c in r["citations"]],
             "steps": steps,
@@ -160,6 +175,27 @@ def build_report(phrases: list[dict], agent_rows: list[dict] | None) -> str:
         return f"{sum(bool(a[key]) for a in rated)}/{len(rated)}"
 
     cost = sum(a["usage"]["cost_usd"] for a in done)
+    if done and all("by_stage" in a["usage"] for a in done):
+        out += ["", "## Where the time goes", "",
+                "Mean per question. Claude calls are timed one by one; \"other\" is the rest: tools, "
+                "search and the app's own work.", "",
+                "| Stage | Claude calls | Seconds | Share | Cost |", "|---|---|---|---|---|"]
+        total = statistics.mean(a["seconds"] for a in done)
+        for name in STAGES:
+            empty = {"calls": 0, "seconds": 0, "cost_usd": 0}
+            st_rows = [a["usage"]["by_stage"].get(name, empty) for a in done]
+            secs = statistics.mean(r["seconds"] for r in st_rows)
+            out.append(f"| {name} | {statistics.mean(r['calls'] for r in st_rows):.1f} | {secs:.1f}s "
+                       f"| {secs / total:.0%} | ${statistics.mean(r['cost_usd'] for r in st_rows):.4f} |")
+        other = total - statistics.mean(a["usage"]["seconds"] for a in done)
+        out.append(f"| other | – | {other:.1f}s | {other / total:.0%} | – |")
+        calls = statistics.mean(a["usage"]["calls"] for a in done)
+        out.append(f"| **total** | {calls:.1f} | **{total:.1f}s** | 100% | |")
+        revised = [a for a in done if (a.get("verification") or {}).get("revision_tried")]
+        out.append("")
+        out.append(f"Revisions requested: {len(revised)} of "
+                   f"{sum(1 for a in done if a.get('verification') and 'counts' in a['verification'])} "
+                   "checked answers.")
     out += ["", "## Summary", "", "| Check | Result |", "|---|---|",
             f"| Tool choice (required tools called) | {share('tools_ok')} |",
             f"| Step cap (at most {agent.MAX_TOOL_CALLS} calls) | {share('cap_ok')} |",
@@ -188,19 +224,30 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--phrases-only", action="store_true", help="skip the agent questions (no API calls)")
+    parser.add_argument("--only", help="comma-separated question ids to run; nothing is written")
     args = parser.parse_args()
 
     phrases = eval_phrases()
     agent_rows = None
     if not args.phrases_only:
         use_agent_fixture()
+        print(f"Warm-up (index and embedding model): {warm_up():.1f}s, not counted.")
         print("Running the agent questions...")
-        agent_rows = eval_agent(json.loads(QUESTIONS_PATH.read_text(encoding="utf-8")))
-        ANSWERS_PATH.write_text(json.dumps(agent_rows, indent=2, ensure_ascii=False), encoding="utf-8")
+        questions = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
+        if args.only:
+            wanted = args.only.split(",")
+            questions = [q for q in questions if q["id"] in wanted]
+        agent_rows = eval_agent(questions)
+        if not args.only:
+            ANSWERS_PATH.write_text(json.dumps(agent_rows, indent=2, ensure_ascii=False), encoding="utf-8")
     report = build_report(phrases, agent_rows)
     print()
     print(report)
-    if agent_rows is not None:
+    if args.only:
+        for a in agent_rows or []:
+            print(f"--- {a['id']} (price_only={a.get('price_only')})")
+            print(a.get("answer"), end="\n\n")
+    elif agent_rows is not None:
         RESULTS_PATH.write_text(report, encoding="utf-8")
         print(f"Saved {RESULTS_PATH.relative_to(ROOT)} and {ANSWERS_PATH.relative_to(ROOT)}")
 

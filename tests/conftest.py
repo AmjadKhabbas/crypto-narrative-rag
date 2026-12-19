@@ -9,6 +9,7 @@ The embedding search (answer.retrieve) and both Claude calls are stubbed.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ import answer as answer_mod
 import retrieve
 import store
 import tools as tools_mod
+import verify as verify_mod
 from index import MODEL_NAME
 
 # Daily % move for the day that starts N days ago (move from that day's 00:00 to the next).
@@ -60,6 +62,12 @@ class FakeEnv:
     research_script: list = field(default_factory=list)
     research_calls: int = 0
     research_messages: list = field(default_factory=list)
+    # Claim verifier: judge(claim text) -> verdict; default "supported". Set verifier_error
+    # to make the call fail.
+    judge: object = None
+    verifier_error: str | None = None
+    verify_calls: int = 0
+    verified_claims: list = field(default_factory=list)
 
     def day(self, ago: int) -> str:
         return (self.today - timedelta(days=ago)).isoformat()
@@ -190,6 +198,17 @@ def fake_env(tmp_path, monkeypatch) -> FakeEnv:
         answer_mod.record_usage(response, "research")
         return response
 
+    def fake_verifier(prompt):
+        env.verify_calls += 1
+        if env.verifier_error:
+            raise RuntimeError(env.verifier_error)
+        claims = re.findall(r"^(c\d+) \| (.*)$", prompt, re.M)
+        env.verified_claims.append([t for _, t in claims])
+        judge = env.judge or (lambda text: "supported")
+        return json.dumps({"verdicts": [{"id": i, "verdict": judge(t), "reason": "test"}
+                                        for i, t in claims]}), "end_turn"
+
+    monkeypatch.setattr(verify_mod, "call_verifier", fake_verifier)
     monkeypatch.setattr(answer_mod, "retrieve", fake_retrieve)
     monkeypatch.setattr(tools_mod, "retrieve", fake_search(docs))
     monkeypatch.setattr(agent_mod, "call_research", fake_research)

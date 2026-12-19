@@ -65,5 +65,25 @@ def test_agent_fixture_database_loads(monkeypatch):
         "BTC": ("2025-12-08", True), "ETH": ("2025-12-08", True)}
     questions = json.loads((ROOT / "evals" / "agent_questions.json").read_text(encoding="utf-8"))
     urls = {d["url"] for d in docs}
-    assert len(questions) == 10
+    original = ["last-week", "week-so-far", "find-event", "long-range", "prices-only", "single-day",
+                "causal-trap", "since", "step-cap", "no-coverage"]
+    assert [q["id"] for q in questions[:10]] == original  # new cases are only ever appended
     assert all(u in urls for q in questions for u in q.get("cite_any", []))
+
+
+def test_reading_the_fixture_databases_does_not_change_them(monkeypatch):
+    import hashlib
+
+    import store
+
+    db = ROOT / "evals" / "fixtures" / "agent.db"
+    before = hashlib.sha256(db.read_bytes()).hexdigest()
+    store.connect(db).close()
+    monkeypatch.setattr(store, "DB_PATH", db)
+    monkeypatch.setattr(retrieve, "INDEX_JSON", None)
+    monkeypatch.setattr(retrieve, "_index", None)
+    monkeypatch.setattr(retrieve, "_index_key", None)
+    monkeypatch.setattr(answer, "PRICES_JSON", None)
+    retrieve.load_index()
+    answer.load_prices()
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == before

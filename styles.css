@@ -185,6 +185,13 @@ h1, h2, h3, .cnr-title, .cnr-headline, .cnr-day-date, .cnr-checks-title {
   font-size: .68rem; font-weight: 600; padding: .12rem .5rem; border-radius: 999px;
   background: var(--down); color: #fff; white-space: nowrap;
 }
+.cnr-verdict {
+  font-size: .68rem; font-weight: 600; padding: .1rem .5rem; border-radius: 999px; white-space: nowrap;
+  border: 1px solid currentColor;
+}
+.cnr-verdict.supported { color: var(--up); }
+.cnr-verdict.partial { color: var(--amber); cursor: help; }
+.cnr-verdict.unsupported { color: var(--down); cursor: help; }
 .cnr-sel {
   margin-left: auto; font-size: .66rem; font-weight: 700; letter-spacing: .1em;
   text-transform: uppercase; color: var(--down); white-space: nowrap;

@@ -140,16 +140,41 @@ def tool_resolve_time(ctx: ToolContext, text: str) -> tuple[dict, str]:
 def tool_search_news(ctx: ToolContext, query: str, date_from: str, date_to: str,
                      coin: str) -> tuple[dict, str]:
     a, b = _range(ctx, date_from, date_to)
+    notes = []
+    tr = ctx.time_range
+    if tr is not None:
+        # The answer uses only the resolved range, so articles found outside it would be
+        # dropped: search the overlap (or the resolved range if there is none).
+        lo, hi = max(a, tr.start), min(b, tr.end)
+        lo, hi = (lo, hi) if lo <= hi else (tr.start, tr.end)
+        if (lo, hi) != (a, b):
+            notes.append(f"Asked for {a} to {b}; narrowed to {lo} to {hi}, the range resolved for "
+                         f"“{tr.phrase}”, which is the range the answer covers.")
+            a, b = lo, hi
     coin_filter = _coin(coin, allow_any=True)
     span = (b - a).days + 1
     if span <= LONG_RANGE_DAYS:
         hits = retrieve(query, k=SEARCH_K, date_from=a.isoformat(), date_to=b.isoformat(), coin=coin_filter)
+        # The top results can skip a big-move day entirely; search each such day that has
+        # articles, so the answer can say what was reported on it.
+        covered = {h["date"][:10] for h in hits}
+        added = []
+        for day in _big_move_days(coin_filter, a, b):
+            if day not in covered:
+                extra = retrieve(query, k=PER_DAY_ARTICLES - 1, date_from=day, date_to=day, coin=coin_filter)
+                if extra:
+                    hits += extra
+                    added.append(day)
         found = [_evidence(ctx, h) for h in hits]
         ctx.focus_days.update(h["date"][:10] for h in hits)
         result = {"mode": "whole range", "date_from": a.isoformat(), "date_to": b.isoformat(),
                   "articles": found}
+        if added:
+            result["added_big_move_days"] = added
         days = len({h["date"][:10] for h in hits})
         summary = f"{len(found)} articles on {days} day{'s' * (days != 1)}"
+        if added:
+            summary += f" (+{len(added)} big-move day{'s' * (len(added) != 1)})"
     else:
         # Long range: the biggest-move days first, a few articles each.
         top = _top_moves(coin_filter or "BTC", a, b, LONG_RANGE_DAYS_SEARCHED)
@@ -167,7 +192,9 @@ def tool_search_news(ctx: ToolContext, query: str, date_from: str, date_to: str,
         with_news = sum(1 for g in groups if g["articles"])
         summary = f"{found} articles on the {len(top)} biggest-move days ({with_news} with news)"
     if note := _coverage_note(a, b):
-        result["note"] = note
+        notes.append(note)
+    if notes:
+        result["note"] = " ".join(notes)
     return result, summary
 
 
@@ -199,6 +226,15 @@ def tool_get_prices(ctx: ToolContext, coin: str, date_from: str, date_to: str) -
 def _top_moves(symbol: str, a: date, b: date, n: int) -> list[dict]:
     moves = [m for m in _moves(a, b) if m["coin"] == symbol]
     return sorted(moves, key=lambda m: abs(m["change_pct"]), reverse=True)[:n]
+
+
+def _big_move_days(coin: str | None, a: date, b: date) -> list[str]:
+    """Days in the range where BTC or ETH (or just `coin`) moved at least BIG_MOVE_PCT
+    and the archive has articles, biggest move first."""
+    per_day = _articles_per_day()
+    moves = [m for m in _moves(a, b) if (coin is None or m["coin"] == coin)
+             and abs(m["change_pct"]) >= answer.BIG_MOVE_PCT and per_day[m["date"]] > 0]
+    return list(dict.fromkeys(m["date"] for m in sorted(moves, key=lambda m: -abs(m["change_pct"]))))
 
 
 def tool_biggest_moves(ctx: ToolContext, coin: str, date_from: str, date_to: str) -> tuple[dict, str]:

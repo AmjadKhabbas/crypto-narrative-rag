@@ -33,6 +33,7 @@ MAX_TOOL_CALLS = 6
 MAX_ROUNDS = 8               # Claude turns in the research loop, as a second guard
 MAX_PROMPT_ARTICLES = 15     # evidence passed to the answer stage
 RESEARCH_MAX_TOKENS = 4000
+RESEARCH_EFFORT = "low"      # was "medium"; the latency eval showed no quality change
 CAP_MESSAGE = (f"Step limit reached: at most {MAX_TOOL_CALLS} tool calls per question. "
                "This call was not run. Stop now; the evidence gathered so far will be used.")
 
@@ -51,9 +52,11 @@ How to work:
 range it returns for every other tool.
 2. If the question asks about an event without a date ("when bitcoin fell below \
 $45,000"), call find_event.
-3. To see what was reported, call search_news. For ranges over 10 days, call \
-biggest_moves first; search_news then covers the biggest-move days.
+3. To see what was reported, call search_news. For ranges over 10 days, also call \
+biggest_moves; search_news covers the biggest-move days by itself.
 4. Call get_prices when the question is about how a price moved.
+Calls that do not need each other's results go in the same turn: once you have the \
+range, call search_news and get_prices (and biggest_moves) together, not one per turn.
 5. You have at most {max_calls} tool calls in total. Use as few as answer the \
 question, usually 2 to 4. When you have enough, reply with one short sentence \
 and no tool call.
@@ -65,7 +68,7 @@ def call_research(system: str, messages: list[dict]):
     keeping it short); its blocks are passed back unchanged with the history."""
     response = answer.messages_create(
         max_tokens=RESEARCH_MAX_TOKENS, system=system, messages=messages, tools=TOOL_SCHEMAS,
-        thinking={"type": "between_tools"}, output_config={"effort": "medium"})
+        thinking={"type": "between_tools"}, output_config={"effort": RESEARCH_EFFORT})
     answer.record_usage(response, "research")
     return response
 

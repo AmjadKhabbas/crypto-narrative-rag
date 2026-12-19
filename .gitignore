@@ -20,3 +20,7 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Overnight run notes (local only)
+OVERNIGHT_REPORT.md
+NOTES_FOR_ME.md

@@ -107,3 +107,61 @@ def test_usage_and_cost(fake_env):
     u = r["usage"]
     assert u["calls"] == 2 and u["input_tokens"] == 2000 and u["output_tokens"] == 200  # 2 research turns
     assert u["cost_usd"] == round((2000 * 2 + 200 * 10) / 1e6, 5)
+
+
+def test_usage_is_broken_down_by_stage_with_call_times(monkeypatch):
+    from types import SimpleNamespace
+
+    import answer
+
+    def resp(i, o):
+        usage = SimpleNamespace(input_tokens=i, output_tokens=o, cache_read_input_tokens=0,
+                                cache_creation_input_tokens=0)
+        return SimpleNamespace(usage=usage)
+    with answer.track_usage() as calls:
+        answer.record_usage(resp(1000, 100), "research", seconds=2.0)
+        answer.record_usage(resp(1000, 100), "research", seconds=3.0)
+        answer.record_usage(resp(4000, 500), "answer", seconds=6.5)
+        with answer.stage("revision"):
+            answer.record_usage(resp(5000, 500), "answer", seconds=7.0)
+    u = answer.usage_summary(calls)
+    assert u["calls"] == 4 and u["seconds"] == 18.5
+    assert u["by_stage"]["research"] == {"calls": 2, "seconds": 5.0, "cost_usd": 0.006}
+    assert u["by_stage"]["revision"]["calls"] == 1 and u["by_stage"]["answer"]["seconds"] == 6.5
+
+
+def test_messages_create_times_each_call(monkeypatch):
+    from types import SimpleNamespace
+
+    import answer
+
+    clock = iter([10.0, 12.5])
+    monkeypatch.setattr(answer, "perf_counter", lambda: next(clock))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(answer.anthropic, "Anthropic", lambda: SimpleNamespace(
+        messages=SimpleNamespace(create=lambda **k: SimpleNamespace(usage=SimpleNamespace(
+            input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0)))))
+    with answer.track_usage() as calls:
+        answer.record_usage(answer.messages_create(max_tokens=10, messages=[]), "verify")
+    assert calls[0]["seconds"] == 2.5 and calls[0]["stage"] == "verify"
+
+
+def test_research_asks_for_independent_calls_in_one_turn_at_low_effort(monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace
+
+    import agent
+    from tools import ToolContext
+
+    seen = {}
+
+    def fake_create(**kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(usage=None)
+    monkeypatch.setattr(agent.answer, "messages_create", fake_create)
+    monkeypatch.setattr(agent, "data_coverage", lambda: {"news_from": "a", "news_to": "b",
+                                                          "prices_from": "c", "prices_to": "d"})
+    ctx = ToolContext(today=date(2026, 12, 7), default_range=(date(2026, 11, 30), date(2026, 12, 7)))
+    agent.call_research(agent._system_prompt(ctx), [])
+    assert seen["output_config"] == {"effort": "low"}
+    assert "same turn" in seen["system"]
